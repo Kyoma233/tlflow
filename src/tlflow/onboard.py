@@ -179,7 +179,16 @@ def cmd_start(args):
     log(" 延时出片 · 一键流程")
     log("=" * 56)
 
-    src = args.src
+    src = args.src or getattr(args, "path", "") or ""
+    if not src and not getattr(args, "pick", False):
+        # 没给路径时，优先复用上次成功用过的文件夹
+        try:
+            last = open(_last_dir_file(), encoding="utf-8").read().strip()
+        except Exception:
+            last = ""
+        if last and os.path.isdir(last) and scan_folder(last)[0]:
+            src = last
+            log("沿用上次的文件夹（要换：把文件夹拖到图标上，或加 --pick）")
     if not src:
         log("")
         log("请选择照片文件夹（会自动弹出窗口）...")
@@ -192,6 +201,11 @@ def cmd_start(args):
     if not raws:
         explain_no_raw(src, others)
         raise SystemExit(1)
+    try:
+        with open(_last_dir_file(), "w", encoding="utf-8") as f:
+            f.write(src)
+    except Exception:
+        pass
     log("")
     log("素材目录  %s" % src)
     log("RAW 文件  %d 个（首帧 %s）" % (len(raws), os.path.basename(raws[0])))
@@ -241,5 +255,6 @@ def cmd_start(args):
                              music=args.music, music_vol=0.0, music_style=args.music_style)
     cli.cmd_assemble(asm)
     return 0
+
 
 

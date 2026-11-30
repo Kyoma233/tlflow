@@ -600,7 +600,9 @@ def main():
     p.set_defaults(func=_cmd_doctor)
 
     p = sub.add_parser("start", help="一键流程：选文件夹 → 调色 → 出片")
-    p.add_argument("--src", default="", help="照片文件夹（省略则弹窗选择）")
+    p.add_argument("path", nargs="?", default="", help="照片文件夹（可把文件夹拖到图标上）")
+    p.add_argument("--src", default="", help="照片文件夹（等同位置参数）")
+    p.add_argument("--pick", action="store_true", help="强制弹出文件夹选择框")
     p.add_argument("--look", default="", help="调好的 .xmp（省略则自动找首帧旁边的）")
     p.add_argument("--work", default="")
     p.add_argument("--grade", default="")
@@ -632,6 +634,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
 
 
