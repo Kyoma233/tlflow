@@ -38,7 +38,7 @@ pip install -e .
 :: 1) 建工作区 + 逐帧参数
 tlflow prepare --src "D:\shots" --look "D:\shots\IMG_0001.xmp"
 
-:: 2) 调色微调（可选）：三轮九宫格，输入 1-9
+:: 2) 调色向导（可选）：浏览器里点选三轮
 tlflow tune --work "D:\_tlflow_work"
 
 :: 3) 渲染 + 合成
@@ -47,6 +47,17 @@ tlflow all --src "D:\shots" --look "D:\shots\IMG_0001.xmp" ^
 ```
 
 ---
+
+## 调色向导
+
+`tlflow tune` 会启动一个只监听本机的页面，自动在浏览器里打开：
+
+![调色向导](docs/images/wizard.jpg)
+
+每轮 9 格，点一下选中、点「下一步」；三轮结束自动写回参数。
+中间那格永远是"你现在的样子"，所以整个过程是在已有调色上做增量。
+
+不喜欢网页的话：`tlflow tune --work ... --console` 回到命令行选格子。
 
 ## 参数
 
@@ -98,3 +109,4 @@ tests/                单元测试（不依赖 PS/ffmpeg）
 ## 许可
 
 MIT
+

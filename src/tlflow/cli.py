@@ -461,11 +461,14 @@ def cmd_tune(args):
     if not os.path.isfile(xmp):
         raise SystemExit("找不到对应 xmp: %s" % xmp)
     gj = os.path.join(work, "grade.json")
-    log("进入调色微调（会打开九宫格图）...")
-    rc = subprocess.run([sys.executable, os.path.join(HERE, "grade.py"),
-                         "--base", base, "--xmp", xmp, "--out", gj]).returncode
-    if rc != 0:
-        raise SystemExit("调色取消")
+    if getattr(args, "console", False):
+        log("调色微调（命令行模式）...")
+        from . import grade as grademod
+        grademod.run(base, xmp, gj, no_open=False)
+    else:
+        log("正在打开调色向导 ...")
+        from . import grade_web
+        grade_web.run(base, xmp, gj)
     log("")
     log("调色参数已写入 %s" % gj)
     log("下一步：用新参数重跑全流程")
@@ -575,6 +578,8 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
 
 
 
