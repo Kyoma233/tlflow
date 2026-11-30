@@ -80,8 +80,23 @@ def log(msg, **kw):
     sys.stdout.flush()
 
 
+# Camera Raw 能识别的 RAW 扩展名（含各品牌与 DNG）
+RAW_EXTS = {
+    "3fr", "ari", "arw", "bay", "cr2", "cr3", "crw", "dcr", "dng", "erf", "fff",
+    "gpr", "iiq", "k25", "kdc", "mdc", "mef", "mos", "mrw", "nef", "nrw", "orf",
+    "pef", "ptx", "pxn", "raf", "raw", "rw2", "rwl", "sr2", "srf", "srw", "x3f",
+}
+
 def frames_in(src):
-    fs = [f for f in glob.glob(os.path.join(src, "*")) if f.lower().endswith(".raf")]
+    """列出目录下所有 RAW 文件（多品牌），按文件名排序。"""
+    fs = []
+    for n in os.listdir(src):
+        p = os.path.join(src, n)
+        if not os.path.isfile(p):
+            continue
+        ext = n.rsplit(".", 1)[-1].lower() if "." in n else ""
+        if ext in RAW_EXTS:
+            fs.append(p)
     return sorted(fs)
 
 
@@ -138,16 +153,21 @@ def cmd_prepare(args):
     i0 = int(args.ev_start_frame or max(1, int(len(fs) * 0.5)))
     i1 = int(args.ev_end_frame or len(fs))
     if ev0 is None:
-        ev0, ev1 = 0.05, 0.05
+        ev0, ev1 = 0.0, 0.0        # 只是斜坡增量；基准曝光来自 sidecar
+
+    # 基准曝光：sidecar 里那一帧原本的 Exposure2012
+    m_ev = re.search(r'crs:Exposure2012="([^"]*)"', base)
+    base_ev = float(m_ev.group(1)) if m_ev else 0.0
 
     grade = None
     if getattr(args, "grade", ""):
         if not os.path.isfile(args.grade):
             raise SystemExit("grade.json 不存在: %s" % args.grade)
         grade = json.load(open(args.grade, encoding="utf-8"))
-        log("调色覆盖：高光 %+.0f  阴影 %+.0f  自然饱和 %+.0f  曝光 %+.2f" % (
+        grade_delta_ev = float((grade.get("delta") or {}).get("exposure", 0.0))
+        log("调色覆盖：高光 %+.0f  阴影 %+.0f  自然饱和 %+.0f  曝光增量 %+.2f" % (
             grade.get("highlights", 0), grade.get("shadows", 0),
-            grade.get("vibrance", 0), grade.get("exposure", 0)))
+            grade.get("vibrance", 0), (grade.get("delta") or {}).get("exposure", 0.0)))
 
     linked = 0
     for i, f in enumerate(fs, start=1):
@@ -161,7 +181,7 @@ def cmd_prepare(args):
                 linked += 1
         t = np.clip((i - i0) / float(max(1, i1 - i0)), 0.0, 1.0)
         s = t * t * (3 - 2 * t)        # smoothstep，避免过渡处出现折点
-        ev = ev0 + (ev1 - ev0) * s + (grade.get("exposure", 0.0) if grade else 0.0)
+        ev = base_ev + (grade_delta_ev if grade else 0.0) + ev0 + (ev1 - ev0) * s
         txt = re.sub(r'crs:Exposure2012="[^"]*"', 'crs:Exposure2012="%+.2f"' % ev, base)
         if grade:                     # 把 grade.py 收敛出来的数值覆盖进每一帧
             for key, xk in (("highlights", "Highlights2012"), ("shadows", "Shadows2012"),
@@ -505,6 +525,16 @@ def cmd_wizard(args):
 
 # ---------------------------------------------------------------- main
 
+def _cmd_doctor(args):
+    from . import onboard
+    return onboard.cmd_doctor(args)
+
+
+def _cmd_start(args):
+    from . import onboard
+    return onboard.cmd_start(args)
+
+
 def main():
     ap = argparse.ArgumentParser(description="延时摄影自动流程")
     sub = ap.add_subparsers(dest="cmd")
@@ -514,7 +544,7 @@ def main():
     p.add_argument("--look", required=True)
     p.add_argument("--grade", default="", help="grade.py 输出的 json")
     p.add_argument("--work", default="")
-    p.add_argument("--ev", default="0.05:0.05", help="起:止 曝光过渡")
+    p.add_argument("--ev", default="0:0", help="起:止 曝光斜坡增量（基准曝光来自 sidecar）")
     p.add_argument("--ev-start-frame", type=int, default=0)
     p.add_argument("--ev-end-frame", type=int, default=0)
     p.add_argument("--limit", type=int, default=0)
@@ -546,7 +576,7 @@ def main():
     p.add_argument("--look", required=True)
     p.add_argument("--grade", default="", help="grade.py 输出的 json")
     p.add_argument("--work", default="")
-    p.add_argument("--ev", default="0.05:0.05")
+    p.add_argument("--ev", default="0:0", help="起:止 曝光斜坡增量")
     p.add_argument("--ev-start-frame", type=int, default=0)
     p.add_argument("--ev-end-frame", type=int, default=0)
     p.add_argument("--limit", type=int, default=0)
@@ -566,6 +596,30 @@ def main():
     p.add_argument("--work", required=True)
     p.set_defaults(func=cmd_tune)
 
+    p = sub.add_parser("doctor", help="环境自检（Photoshop / ffmpeg / 依赖）")
+    p.set_defaults(func=_cmd_doctor)
+
+    p = sub.add_parser("start", help="一键流程：选文件夹 → 调色 → 出片")
+    p.add_argument("--src", default="", help="照片文件夹（省略则弹窗选择）")
+    p.add_argument("--look", default="", help="调好的 .xmp（省略则自动找首帧旁边的）")
+    p.add_argument("--work", default="")
+    p.add_argument("--grade", default="")
+    p.add_argument("--ev", default="0:0")
+    p.add_argument("--ev-start-frame", type=int, default=0)
+    p.add_argument("--limit", type=int, default=0)
+    p.add_argument("--long", type=int, default=5824)
+    p.add_argument("--aspect", default="4:3")
+    p.add_argument("--width", type=int, default=3840)
+    p.add_argument("--crf", type=int, default=16)
+    p.add_argument("--deflicker", type=float, default=0.6)
+    p.add_argument("--fade", type=float, default=0.4)
+    p.add_argument("--music", default="auto", help="auto 或音频路径，默认 auto")
+    p.add_argument("--music-style", default="air", choices=["air", "warm", "pulse"])
+    p.add_argument("--no-tune", action="store_true", help="跳过调色向导")
+    p.add_argument("--console", action="store_true", help="调色向导用命令行模式")
+    p.add_argument("--out", default="")
+    p.set_defaults(func=_cmd_start)
+
     p = sub.add_parser("wizard", help="交互式全流程")
     p.set_defaults(func=cmd_wizard)
 
@@ -578,6 +632,9 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
 
 
 

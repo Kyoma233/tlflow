@@ -1,4 +1,4 @@
-﻿@echo off
+@echo off
 chcp 65001 >nul
 title tlflow - 延时自动流程
 cd /d "%~dp0.."
@@ -15,7 +15,8 @@ echo ==========================================
 echo   tlflow 向导
 echo ==========================================
 echo.
-"%PY%" -m tlflow wizard
+"%PY%" -m tlflow start
 
 echo.
 pause
+

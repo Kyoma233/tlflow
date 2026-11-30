@@ -1,0 +1,219 @@
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+"""
+onboard.py — 面向新手的入口：环境自检（doctor）与一键流程（start）。
+
+设计目标：用户不需要知道"路径"是什么，也不需要记命令。
+"""
+import os
+import sys
+import time
+import glob
+import argparse
+
+from .cli import RAW_EXTS
+
+
+def log(msg=""):
+    print(msg)
+    sys.stdout.flush()
+
+
+def scan_folder(path):
+    """返回 (raw 文件列表, 其它图片列表, 其它文件数)"""
+    raws, others = [], []
+    try:
+        names = os.listdir(path)
+    except OSError as e:
+        raise SystemExit("无法读取这个文件夹：%s" % e)
+    for n in names:
+        p = os.path.join(path, n)
+        if not os.path.isfile(p):
+            continue
+        ext = n.rsplit(".", 1)[-1].lower() if "." in n else ""
+        if ext in RAW_EXTS:
+            raws.append(p)
+        elif ext in {"jpg", "jpeg", "png", "tif", "tiff", "heic", "webp"}:
+            others.append(p)
+    return sorted(raws), sorted(others)
+
+
+def explain_no_raw(path, others):
+    log("")
+    log("这个文件夹里没有找到 RAW 文件。")
+    if others:
+        exts = {}
+        for f in others:
+            e = f.rsplit(".", 1)[-1].upper()
+            exts[e] = exts.get(e, 0) + 1
+        detail = "、".join("%d 个 .%s" % (c, e) for e, c in sorted(exts.items(), key=lambda x: -x[1]))
+        log("  检测到 %s（已被相机渲染过，再调色会失真）" % detail)
+    log("  请选择相机导出的原始文件：.RAF .NEF .CR3 .ARW .ORF .RW2 .DNG …")
+    log("  路径：%s" % path)
+
+
+def ask_folder(title="选择照片文件夹"):
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+    except Exception:
+        return None
+    root = tk.Tk()
+    root.withdraw()
+    root.attributes("-topmost", True)
+    p = filedialog.askdirectory(title=title, mustexist=True)
+    root.destroy()
+    return p or None
+
+
+def find_sidecar(src, raws):
+    """找第一帧旁边的 .xmp（同名）"""
+    if not raws:
+        return None
+    stem = os.path.splitext(raws[0])[0]
+    for ext in (".xmp", ".XMP"):
+        p = stem + ext
+        if os.path.isfile(p):
+            return p
+    return None
+
+
+# ---------------------------------------------------------------- doctor
+
+def cmd_doctor(args):
+    import importlib.util
+    ok = True
+    log("=" * 56)
+    log(" 环境自检")
+    log("=" * 56)
+
+    def item(name, good, detail="", fix=""):
+        nonlocal ok
+        mark = "✓" if good else "✗"
+        log("  %s  %-16s %s" % (mark, name, detail))
+        if not good:
+            ok = False
+            if fix:
+                log("     → %s" % fix)
+
+    # Python
+    item("Python", sys.version_info >= (3, 8), "%d.%d.%d" % sys.version_info[:3],
+         "安装 Python 3.8 或更新版本，安装时勾选 Add to PATH")
+
+    # 依赖
+    for mod, pkg in (("numpy", "numpy"), ("PIL", "Pillow")):
+        item(mod, importlib.util.find_spec(mod) is not None, "",
+             "运行：pip install %s" % pkg)
+
+    # ffmpeg
+    ff = None
+    try:
+        from . import cli
+        ff = cli.find_ffmpeg()
+    except Exception:
+        pass
+    item("ffmpeg", bool(ff), ff or "未找到",
+         "把 ffmpeg.exe 放到工具目录，或设置环境变量 FFMPEG=完整路径")
+
+    # Photoshop
+    ps = None
+    try:
+        from . import cli
+        ps = cli.find_photoshop()
+    except Exception:
+        pass
+    item("Photoshop", bool(ps), ("版本 %s" % ps) if ps else "无法连接",
+         "需要安装并能正常启动的 Photoshop（提供 Camera Raw）")
+
+    # 写权限（工作区会建在素材盘）
+    probe = os.environ.get("TEMP") or "."
+    try:
+        tmp = os.path.join(probe, "_tlflow_probe")
+        with open(tmp, "w") as f:
+            f.write("x")
+        os.remove(tmp)
+        item("临时目录写入", True, probe)
+    except Exception as e:
+        item("临时目录写入", False, str(e), "检查杀毒软件或权限设置")
+
+    log("")
+    if ok:
+        log("全部通过。可以直接： tlflow start")
+    else:
+        log("有项目未通过，按上面的提示处理后重新运行 tlflow doctor")
+    return 0 if ok else 1
+
+
+# ---------------------------------------------------------------- start
+
+def cmd_start(args):
+    """一键流程：选文件夹 → 找 RAW → 确认 xmp → 调色 → 渲染 → 成片"""
+    from . import cli
+
+    log("=" * 56)
+    log(" 延时出片 · 一键流程")
+    log("=" * 56)
+
+    src = args.src
+    if not src:
+        log("")
+        log("请选择照片文件夹（会自动弹出窗口）...")
+        src = ask_folder()
+        if not src:
+            raise SystemExit("没有选择文件夹，已退出")
+    src = os.path.abspath(src).rstrip("\\/")
+
+    raws, others = scan_folder(src)
+    if not raws:
+        explain_no_raw(src, others)
+        raise SystemExit(1)
+    log("")
+    log("素材目录  %s" % src)
+    log("RAW 文件  %d 个（首帧 %s）" % (len(raws), os.path.basename(raws[0])))
+    if others:
+        log("其它图片  %d 个（会被忽略）" % len(others))
+
+    # 找 sidecar；没有就等用户在 ACR 里调完
+    look = args.look or find_sidecar(src, raws)
+    tries = 0
+    while not look:
+        tries += 1
+        if tries > 3:
+            raise SystemExit("没有找到 .xmp，已退出")
+        log("")
+        log("第一步：调色")
+        log("  1) 用 Camera Raw 打开首帧：%s" % os.path.basename(raws[0]))
+        log("  2) 调到满意后点「完成」")
+        log("  3) 旁边的同名 .xmp 会自动生成")
+        log("")
+        try:
+            input("  调好后按回车继续 ...")
+        except EOFError:
+            raise SystemExit("需要先有一份调好的 .xmp")
+        look = find_sidecar(src, raws)
+
+    log("")
+    log("使用调色   %s" % os.path.basename(look))
+
+    work = args.work or os.path.join(os.path.splitdrive(src)[0] + os.sep, "_tlflow_work")
+    log("工作区     %s" % work)
+
+    prep = argparse.Namespace(src=src, look=look, work=work, ev=args.ev,
+                              ev_start_frame=args.ev_start_frame, ev_end_frame=0,
+                              limit=args.limit, long=args.long, aspect=args.aspect,
+                              width=args.width, grade=args.grade or "")
+    cli.cmd_prepare(prep)
+
+    if not args.no_tune:
+        cli.cmd_tune(argparse.Namespace(work=work, console=args.console))
+    elif args.grade:
+        log("跳过调色向导（使用 %s）" % args.grade)
+
+    cli.cmd_render(argparse.Namespace(work=work, limit=args.limit))
+
+    asm = argparse.Namespace(work=work, width=args.width, aspect=args.aspect, crf=args.crf,
+                             deflicker=args.deflicker, fade=args.fade, out=args.out,
+                             music=args.music, music_vol=0.0, music_style=args.music_style)
+    cli.cmd_assemble(asm)
+    return 0
+

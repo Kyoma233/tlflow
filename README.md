@@ -13,6 +13,16 @@
 
 ---
 
+## 支持的文件
+
+只接受 **相机原始文件（RAW）**，按扩展名识别：
+
+`
+RAF  NEF  CR2  CR3  ARW  ORF  RW2  DNG  SRW  PEF  X3F  等
+`
+
+JPEG / PNG / TIFF 会被忽略并提示——它们已经被相机渲染过，再调色会失真。
+
 ## 依赖
 
 | 项目 | 说明 |
@@ -30,7 +40,24 @@ cd tlflow
 pip install -e .
 ```
 
-## 用法
+## 快速开始
+
+```bat
+tlflow doctor     :: 自检：Photoshop / ffmpeg / 依赖
+tlflow start      :: 选文件夹 → 调色 → 出片
+```
+
+`start` 会依次做：
+
+1. 弹出文件夹选择窗口（不用手输路径）
+2. 扫描 RAW，找到里面第一帧
+3. 如果还没有调好的 `.xmp`，提示你在 Camera Raw 里调一帧
+4. 打开调色向导：浏览器里点三轮九宫格
+5. 渲染全部帧 → 防闪烁 → 编码 → 配乐 → 出片
+
+全程只需要：**选文件夹、在 ACR 里调色、点三下格子**。
+
+## 分步执行（进阶）
 
 先在 Camera Raw 里挑一帧调到满意，点「完成」，旁边会生成同名 `.xmp`。
 
@@ -58,6 +85,18 @@ tlflow all --src "D:\shots" --look "D:\shots\IMG_0001.xmp" ^
 中间那格永远是"你现在的样子"，所以整个过程是在已有调色上做增量。
 
 不喜欢网页的话：`tlflow tune --work ... --console` 回到命令行选格子。
+
+## 主要命令
+
+| 命令 | 作用 |
+|---|---|
+| `tlflow doctor` | 环境自检，缺什么会告诉你 |
+| `tlflow start` | 一键：选文件夹 → 调色 → 出片 |
+| `tlflow prepare` | 只建工作区与逐帧参数 |
+| `tlflow tune` | 只做调色向导 |
+| `tlflow render` | 只驱动 Photoshop 渲染 |
+| `tlflow assemble` | 只做防闪烁与编码 |
+| `tlflow all` | prepare + render + assemble |
 
 ## 参数
 
@@ -103,6 +142,7 @@ tlflow all --src "D:\shots" --look "D:\shots\IMG_0001.xmp" ^
 src/tlflow/cli.py     命令行：prepare / tune / render / assemble / all
 src/tlflow/grade.py   九宫格调色收敛
 src/tlflow/music.py   配乐合成
+src/tlflow/onboard.py 一键流程与自检（doctor / start）
 tests/                单元测试（不依赖 PS/ffmpeg）
 ```
 
