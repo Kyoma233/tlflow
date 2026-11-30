@@ -9,6 +9,8 @@
 
 ![预览](docs/images/preview.gif)
 
+**▶ [1080p 完整演示](https://github.com/anjuju3337/tlflow/releases/download/v0.1.0/tlflow-demo-1080p.mp4)**（5.7 MB）
+
 ---
 
 ## 依赖
