@@ -1,0 +1,568 @@
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+"""
+tlflow — 延时摄影自动流程（无需 Lightroom / LRTimelapse）
+
+链路：ACR 调好一帧 → 逐帧 sidecar(.xmp) → Photoshop 静默批渲 → 防闪烁
+      → 色彩管理转换 → 缩放/画幅 → 编码 → 可选配乐
+
+用法：
+  python tlflow.py                     # 交互向导（推荐）
+  python tlflow.py prepare  --src ... --look ... --ev 0.05:-0.10
+  python tlflow.py render   --work ...
+  python tlflow.py assemble --work ... --aspect 4:3 --width 3840
+  python tlflow.py all      --src ... --look ...
+"""
+from __future__ import print_function
+import os
+import sys
+import glob
+import json
+import time
+import shutil
+import argparse
+import subprocess
+import tempfile
+import hashlib
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+import numpy as np
+from PIL import Image, ImageCms
+
+Image.MAX_IMAGE_PIXELS = None
+
+# ---------------------------------------------------------------- 环境探测
+
+def find_ffmpeg():
+    cands = []
+    v = os.environ.get("FFMPEG")
+    if v:
+        cands.append(v)
+    cands += [
+        r"C:\Program Files\LRTimelapse 7\ffmpeg.exe",
+        r"C:\Program Files\LRTimelapse 6\ffmpeg.exe",
+        r"C:\Program Files\LRTimelapse 5\ffmpeg.exe",
+        os.path.join(HERE, "ffmpeg.exe"),
+        os.path.join(HERE, "bin", "ffmpeg.exe"),
+    ]
+    for c in cands:
+        if c and os.path.isfile(c):
+            return c
+    w = shutil.which("ffmpeg")
+    if w:
+        return w
+    raise SystemExit(
+        "找不到 ffmpeg。\n"
+        "  1) 把 ffmpeg.exe 放到本工具同目录，或\n"
+        "  2) 设置环境变量 FFMPEG=完整路径，或\n"
+        "  3) 装 LRTimelapse（自带 ffmpeg）")
+
+
+def find_photoshop():
+    """Photoshop 的 COM ProgID 固定是 Photoshop.Application。"""
+    try:
+        r = subprocess.run(["powershell", "-NoProfile", "-Command",
+                            "try { $p = New-Object -ComObject Photoshop.Application; "
+                            "$p.Version } catch { '' }"],
+                           capture_output=True, text=True, timeout=90)
+        ver = (r.stdout or "").strip()
+        return ver or None
+    except Exception:
+        return None
+
+
+# ---------------------------------------------------------------- 工具函数
+
+def log(msg, **kw):
+    print(msg, **kw)
+    sys.stdout.flush()
+
+
+def frames_in(src):
+    fs = [f for f in glob.glob(os.path.join(src, "*")) if f.lower().endswith(".raf")]
+    return sorted(fs)
+
+
+def smooth(y, sigma):
+    r = int(3 * sigma)
+    x = np.arange(-r, r + 1)
+    k = np.exp(-(x ** 2) / (2 * sigma ** 2))
+    k /= k.sum()
+    return np.convolve(np.pad(y, (r, r), mode="edge"), k, mode="valid")
+
+
+def luma(a):
+    return a[..., 0] * 0.2126 + a[..., 1] * 0.7152 + a[..., 2] * 0.0722
+
+
+def parse_ev(s):
+    """'0.05:-0.10' -> (0.05, -0.10)"""
+    if not s:
+        return None, None
+    a, _, b = s.partition(":")
+    return float(a), float(b or a)
+
+
+# ---------------------------------------------------------------- prepare
+# 用硬链接把 RAF 链到工作目录（同盘零拷贝），并为每帧生成 sidecar
+
+def cmd_prepare(args):
+    src = os.path.abspath(args.src)
+    look = os.path.abspath(args.look)
+    if not os.path.isdir(src):
+        raise SystemExit("素材目录不存在: %s" % src)
+    if not os.path.isfile(look):
+        raise SystemExit("侧车文件不存在: %s\n（在 Camera Raw 里调好一帧，"
+                         "它旁边会自动生成同名 .xmp）" % look)
+
+    fs = frames_in(src)
+    if not fs:
+        raise SystemExit("目录里没有 .RAF: %s" % src)
+    if args.limit:
+        fs = fs[:args.limit]
+
+    work = os.path.abspath(args.work or default_work(src))
+    raw = os.path.join(work, "raw")
+    out = os.path.join(work, "out")
+    os.makedirs(raw, exist_ok=True)
+    os.makedirs(out, exist_ok=True)
+
+    base = open(look, encoding="utf-8-sig").read()
+    if "crs:Exposure2012=" not in base:
+        raise SystemExit("侧车文件里找不到 crs:Exposure2012，这不像是 Camera Raw 的 xmp")
+    import re
+
+    ev0, ev1 = parse_ev(args.ev)
+    i0 = int(args.ev_start_frame or max(1, int(len(fs) * 0.5)))
+    i1 = int(args.ev_end_frame or len(fs))
+    if ev0 is None:
+        ev0, ev1 = 0.05, 0.05
+
+    grade = None
+    if getattr(args, "grade", ""):
+        if not os.path.isfile(args.grade):
+            raise SystemExit("grade.json 不存在: %s" % args.grade)
+        grade = json.load(open(args.grade, encoding="utf-8"))
+        log("调色覆盖：高光 %+.0f  阴影 %+.0f  自然饱和 %+.0f  曝光 %+.2f" % (
+            grade.get("highlights", 0), grade.get("shadows", 0),
+            grade.get("vibrance", 0), grade.get("exposure", 0)))
+
+    linked = 0
+    for i, f in enumerate(fs, start=1):
+        stem = os.path.splitext(os.path.basename(f))[0]
+        dst = os.path.join(raw, os.path.basename(f))
+        if not os.path.exists(dst):
+            try:
+                os.link(f, dst)        # 同盘硬链接，不占空间
+            except OSError:
+                shutil.copy2(f, dst)   # 跨盘退化为复制
+                linked += 1
+        t = np.clip((i - i0) / float(max(1, i1 - i0)), 0.0, 1.0)
+        s = t * t * (3 - 2 * t)        # smoothstep，避免过渡处出现折点
+        ev = ev0 + (ev1 - ev0) * s + (grade.get("exposure", 0.0) if grade else 0.0)
+        txt = re.sub(r'crs:Exposure2012="[^"]*"', 'crs:Exposure2012="%+.2f"' % ev, base)
+        if grade:                     # 把 grade.py 收敛出来的数值覆盖进每一帧
+            for key, xk in (("highlights", "Highlights2012"), ("shadows", "Shadows2012"),
+                            ("vibrance", "Vibrance")):
+                if key in grade:
+                    txt = re.sub(r'crs:%s="[^"]*"' % xk,
+                                 'crs:%s="%+d"' % (xk, int(round(grade[key]))), txt)
+        with open(os.path.join(raw, stem + ".xmp"), "w", encoding="utf-8", newline="") as fh:
+            fh.write(txt)
+
+    meta = dict(src=src, work=work, look=look, n=len(fs), ev=[ev0, ev1],
+                ev_frames=[i0, i1], long=args.long, aspect=args.aspect, width=args.width,
+                grade=grade, sig=signature(base, ev0, ev1, i0, i1, grade))
+    with open(os.path.join(work, "job.json"), "w", encoding="utf-8") as fh:
+        json.dump(meta, fh, ensure_ascii=False, indent=1)
+
+    log("素材   %d 帧  (%s)" % (len(fs), src))
+    log("工作区 %s   (硬链接 %d 个, 复制 %d 个)" % (work, len(fs) - linked, linked))
+    log("曝光   %.2f → %.2f EV，第 %d 帧起过渡到第 %d 帧" % (ev0, ev1, i0, i1))
+    log("下一步： python tlflow.py render --work \"%s\"" % work)
+    return work
+
+
+def default_work(src):
+    drive = os.path.splitdrive(os.path.abspath(src))[0] or "C:"
+    return os.path.join(drive + os.sep, "_tlflow_work")
+
+
+def signature(base_xmp, ev0, ev1, i0, i1, grade):
+    """调色参数一改，签名就变，旧的渲染结果自动作废（移到 out_stale_*）。"""
+    h = hashlib.sha1()
+    h.update(base_xmp.encode("utf-8"))
+    h.update(("%.3f|%.3f|%d|%d|%s" % (ev0, ev1, i0, i1, sorted((grade or {}).items()))).encode())
+    return h.hexdigest()[:12]
+
+
+# ---------------------------------------------------------------- render
+# 生成 job.jsx 并用 COM 驱动 Photoshop 静默出图，支持断点续跑
+
+JSX_HEAD = """#target photoshop
+app.displayDialogs = DialogModes.NO;
+var FILES = [
+%s
+];
+var OUTDIR = "%s";
+var LOGP = "%s";
+var LONG = %d, SHORT = %d;
+function w(s) { var f = new File(LOGP); f.open("a"); f.writeln(s); f.close(); }
+if (new File(LOGP).exists) new File(LOGP).remove();
+w("START " + FILES.length);
+for (var i = 0; i < FILES.length; i++) {
+    var src = new File(FILES[i]);
+    var dst = new File(OUTDIR + src.name.replace(/\\.RAF$/i, ".jpg"));
+    if (dst.exists && dst.length > 20000) { w("SKIP " + i + " " + dst.name); continue; }
+    var t0 = new Date().getTime();
+    try {
+        var doc = app.open(src);
+        doc.resizeImage(UnitValue(LONG, "px"), UnitValue(SHORT, "px"), null,
+                        ResampleMethod.BICUBICSHARPER);
+        var opt = new JPEGSaveOptions();
+        opt.quality = 12; opt.embedColorProfile = true;
+        opt.formatOptions = FormatOptions.STANDARDBASELINE;
+        doc.saveAs(dst, opt, true, Extension.LOWERCASE);
+        doc.close(SaveOptions.DONOTSAVECHANGES);
+        w("OK " + i + " " + dst.name + " " + ((new Date().getTime() - t0) / 1000).toFixed(1));
+    } catch (e) {
+        w("ERR " + i + " " + src.name + " :: " + e.message);
+        try { app.activeDocument.close(SaveOptions.DONOTSAVECHANGES); } catch (e2) {}
+    }
+}
+w("DONE");
+"""
+
+
+def cmd_render(args):
+    work = os.path.abspath(args.work)
+    meta_p = os.path.join(work, "job.json")
+    if not os.path.isfile(meta_p):
+        raise SystemExit("没找到 job.json，先跑 prepare：%s" % work)
+    meta = json.load(open(meta_p, encoding="utf-8"))
+    raw, out = os.path.join(work, "raw"), os.path.join(work, "out")
+    files = sorted(f for f in glob.glob(os.path.join(raw, "*.RAF")))
+    if args.limit:
+        files = files[:args.limit]
+
+    # 调色/曝光参数变了就让旧结果失效，避免"续跑"把新调色当成已完成
+    sig = meta.get("sig", "")
+    sigf = os.path.join(out, "_sig.txt")
+    old = open(sigf, encoding="utf-8").read().strip() if os.path.isfile(sigf) else ""
+    if old != sig:
+        stale = [f for f in glob.glob(os.path.join(out, "*.jpg"))]
+        if stale:
+            box = os.path.join(out, "out_stale_" + time.strftime("%H%M%S"))
+            os.makedirs(box, exist_ok=True)
+            for f in stale:
+                shutil.move(f, os.path.join(box, os.path.basename(f)))
+            log("参数已变，%d 张旧图移到 %s" % (len(stale), box))
+        with open(sigf, "w", encoding="utf-8") as fh:
+            fh.write(sig)
+
+    long_side = meta.get("long") or 5824
+    ratio = 3 / 4 if meta.get("aspect") == "4:3" else 9 / 16
+    short_side = int(round(long_side * ratio / 2)) * 2
+
+    # ExtendScript 没有 JSON，直接把路径写进脚本；脚本放临时目录避免中文路径问题
+    tmp = tempfile.gettempdir()
+    jsx = os.path.join(tmp, "tlflow_job.jsx")
+    logp = os.path.join(tmp, "tlflow_render.log").replace("\\", "/")
+    arr = ",\n".join('  "%s"' % f.replace("\\", "/") for f in files)
+    with open(jsx, "w", encoding="utf-8") as fh:
+        fh.write(JSX_HEAD % (arr, out.replace("\\", "/") + "/", logp, long_side, short_side))
+
+    ver = find_photoshop()
+    if not ver:
+        raise SystemExit("无法连接 Photoshop（需要已安装并能正常启动的 PS）")
+    log("Photoshop %s  渲染 %d 帧 → %s" % (ver, len(files), out))
+
+    t0 = time.time()
+    ps = ("$ErrorActionPreference='Stop'; "
+          "$ps = New-Object -ComObject Photoshop.Application; "
+          "$ps.DoJavaScriptFile('%s')" % jsx.replace("\\", "/"))
+    r = subprocess.run(["powershell", "-NoProfile", "-Command", ps],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        log("PS 返回码 %s\n%s" % (r.returncode, (r.stderr or "")[:800]))
+
+    ok = skip = err = 0
+    if os.path.exists(os.path.join(tmp, "tlflow_render.log")):
+        for line in open(os.path.join(tmp, "tlflow_render.log"), encoding="utf-8", errors="ignore"):
+            if line.startswith("OK "):
+                ok += 1
+            elif line.startswith("SKIP "):
+                skip += 1
+            elif line.startswith("ERR "):
+                err += 1
+                log("  " + line.strip())
+    log("完成：新渲 %d，跳过 %d，失败 %d，用时 %.0fs" % (ok, skip, err, time.time() - t0))
+    if err:
+        log("有失败帧，检查后重跑 render 会自动续跑")
+    log("下一步： python tlflow.py assemble --work \"%s\"" % work)
+
+
+# ---------------------------------------------------------------- assemble
+
+def cmd_assemble(args):
+    work = os.path.abspath(args.work)
+    meta_p = os.path.join(work, "job.json")
+    meta = json.load(open(meta_p, encoding="utf-8")) if os.path.isfile(meta_p) else {}
+    out = os.path.join(work, "out")
+    allowed = {os.path.splitext(os.path.basename(f))[0].lower()
+               for f in glob.glob(os.path.join(work, "raw", "*.RAF"))}
+    seen = {}
+    for pat in ("*.jpg", "*.JPG"):
+        for f in glob.glob(os.path.join(out, pat)):
+            if allowed and os.path.splitext(os.path.basename(f))[0].lower() not in allowed:
+                continue
+            seen[os.path.normcase(f)] = f
+    fs = [seen[k] for k in sorted(seen)]
+    if not fs:
+        raise SystemExit("没有渲染结果，先跑 render")
+
+    width = args.width or meta.get("width") or 3840
+    aspect = args.aspect or meta.get("aspect") or "4:3"
+    if aspect == "16:9":
+        height = int(round(width * 9 / 16 / 2)) * 2
+    elif aspect == "3:2":
+        height = int(round(width * 2 / 3 / 2)) * 2
+    else:
+        height = int(round(width * 3 / 4 / 2)) * 2
+
+    # 1) 测亮度
+    log("测亮度 %d 帧 ..." % len(fs))
+    m = []
+    for f in fs:
+        im = Image.open(f)
+        im.draft("RGB", (480, 480))
+        im = im.convert("RGB")
+        im.thumbnail((480, 480), Image.BILINEAR)
+        m.append(float(luma(np.asarray(im, np.float32) / 255.0).mean()))
+    m = np.array(m)
+    ref = smooth(m, 9.0)
+    gain = 1.0 + (ref / m - 1.0) * args.deflicker
+    gain = np.clip(smooth(gain, 1.5), 0.7, 1.6)
+    jb = np.abs(np.diff(m)) / m[1:]
+    ja = np.abs(np.diff(m * gain)) / (m * gain)[1:]
+    log("亮度 %.3f → %.3f（%.2f EV）  帧间跳变 最大 %.2f%%→%.2f%%  均值 %.2f%%→%.2f%%" % (
+        m[0], m[-1], np.log2(m[0] / m[-1]),
+        jb.max() * 100, ja.max() * 100, jb.mean() * 100, ja.mean() * 100))
+
+    # 2) 逐帧：增益 → 缩放/裁切 → 色彩空间 → PNG
+    seq = os.path.join(work, "seq")
+    os.makedirs(seq, exist_ok=True)
+    srgb = ImageCms.createProfile("sRGB")
+    t0 = time.time()
+    for i, f in enumerate(fs):
+        src = Image.open(f)
+        icc = src.info.get("icc_profile")
+        im = src.convert("RGB")
+        if args.deflicker > 0 and abs(gain[i] - 1.0) > 1e-4:
+            a = np.clip(np.asarray(im, np.float32) / 255.0 * gain[i], 0, 1)
+            im = Image.fromarray((a * 255 + 0.5).astype(np.uint8), "RGB")
+        for _ in range(2):        # 两次 Lanczos 比一次暴力缩小更干净
+            if im.width > width * 2:
+                im = im.resize((im.width // 2, im.height // 2), Image.LANCZOS)
+        iw, ih = im.size
+        s = max(width / iw, height / ih)
+        nw, nh = int(round(iw * s)), int(round(ih * s))
+        im = im.resize((nw, nh), Image.LANCZOS)
+        left, top = (nw - width) // 2, (nh - height) // 2
+        im = im.crop((left, top, left + width, top + height))
+        if icc:
+            try:
+                im = ImageCms.profileToProfile(im, ImageCms.ImageCmsProfile(
+                    __import__("io").BytesIO(icc)), srgb, outputMode="RGB", renderingIntent=1)
+            except Exception:
+                pass
+        im.save(os.path.join(seq, "%04d.png" % i), compress_level=1)
+        if i % 20 == 0:
+            log("  渲染 %3d/%d  %.0fs" % (i, len(fs), time.time() - t0))
+
+    # 3) 编码
+    ff = find_ffmpeg()
+    dur = len(fs) / 25.0
+    outfile = args.out or os.path.join(os.path.dirname(work),
+                                       "timelapse_%s_%dx%d.mp4" % (time.strftime("%Y%m%d"),
+                                                                   width, height))
+    vf = "fade=t=in:st=0:d=%.2f,fade=t=out:st=%.2f:d=%.2f,format=yuv420p" % (
+        args.fade, max(0.01, dur - args.fade), args.fade)
+    cmd = [ff, "-y", "-hide_banner", "-loglevel", "warning", "-framerate", "25",
+           "-i", os.path.join(seq, "%04d.png")]
+    if args.music:
+        cmd += ["-i", os.path.abspath(args.music)]     # 所有输入必须在输出选项之前
+    cmd += ["-vf", vf]
+    if args.music:
+        af = []
+        if abs(args.music_vol) > 1e-6:
+            af.append("volume=%.1fdB" % args.music_vol)
+        af.append("afade=t=in:st=0:d=0.9")
+        af.append("afade=t=out:st=%.2f:d=2.2" % max(0.1, dur - 2.4))
+        af.append("apad")
+        cmd += ["-af", ",".join(af), "-map", "0:v:0", "-map", "1:a:0",
+                "-c:a", "aac", "-b:a", "192k", "-shortest"]
+    cmd += ["-c:v", "libx264", "-preset", "slow", "-crf", str(args.crf),
+            "-profile:v", "high", "-colorspace", "bt709",
+            "-color_primaries", "bt709", "-color_trc", "bt709",
+            "-movflags", "+faststart", outfile]
+    log("编码 %s" % os.path.basename(outfile))
+    rc = subprocess.run(cmd).returncode
+    if rc != 0:
+        raise SystemExit("编码失败，返回码 %d" % rc)
+    size = os.path.getsize(outfile) / 1024 / 1024
+    log("成片 %s  %.1f MB  %d×%d  %.2fs" % (outfile, size, width, height, dur))
+    report = os.path.join(work, "report.txt")
+    with open(report, "w", encoding="utf-8") as fh:
+        fh.write("frames %d\nluma %.3f -> %.3f (%.2f EV)\njump %.2f%% -> %.2f%%\n"
+                 "output %s\nsize %.1f MB\n" % (len(fs), m[0], m[-1], np.log2(m[0] / m[-1]),
+                                                jb.max() * 100, ja.max() * 100, outfile, size))
+    log("报告 %s" % report)
+
+
+def cmd_all(args):
+    """prepare → render → assemble 一条命令跑完。"""
+    work = cmd_prepare(args)
+    log("")
+    cmd_render(argparse.Namespace(work=work, limit=args.limit))
+    log("")
+    cmd_assemble(argparse.Namespace(work=work, width=args.width, aspect=args.aspect,
+                                    crf=args.crf, deflicker=args.deflicker,
+                                    fade=args.fade, out=args.out,
+                                    music=args.music, music_vol=args.music_vol))
+
+
+def cmd_tune(args):
+    """渲 1 帧当基准 → 九宫格微调 → 写 grade.json。"""
+    work = os.path.abspath(args.work)
+    if not os.path.isfile(os.path.join(work, "job.json")):
+        raise SystemExit("先跑 prepare 建立工作区：%s" % work)
+    log("先渲 1 帧作为调色基准 ...")
+    cmd_render(argparse.Namespace(work=work, limit=1))
+    outs = sorted(glob.glob(os.path.join(work, "out", "*.jpg")))
+    if not outs:
+        raise SystemExit("没有渲染出基准帧")
+    base = outs[0]
+    stem = os.path.splitext(os.path.basename(base))[0]
+    xmp = os.path.join(work, "raw", stem + ".xmp")
+    if not os.path.isfile(xmp):
+        raise SystemExit("找不到对应 xmp: %s" % xmp)
+    gj = os.path.join(work, "grade.json")
+    log("进入调色微调（会打开九宫格图）...")
+    rc = subprocess.run([sys.executable, os.path.join(HERE, "grade.py"),
+                         "--base", base, "--xmp", xmp, "--out", gj]).returncode
+    if rc != 0:
+        raise SystemExit("调色取消")
+    log("")
+    log("调色参数已写入 %s" % gj)
+    log("下一步：用新参数重跑全流程")
+    log("  python tlflow.py all --src \"<素材目录>\" --look \"<xmp>\" --grade \"%s\"" % gj)
+
+
+# ---------------------------------------------------------------- wizard
+
+def cmd_wizard(args):
+    log("=" * 56)
+    log(" 延时自动流程 · 向导")
+    log("=" * 56)
+    src = input("1) RAF 素材目录（例 E:\\raf）: ").strip().strip('"')
+    fs = frames_in(src)
+    log("   找到 %d 帧" % len(fs))
+    look = input("2) 你在 Camera Raw 调好的那一帧的 .xmp 路径\n"
+                 "   （就在那张 RAF 旁边，同名）: ").strip().strip('"')
+    aspect = (input("3) 画幅  [4:3 全幅 / 16:9 裁切]  默认 4:3: ").strip() or "4:3")
+    width = (input("4) 输出宽度 [默认 3840]: ").strip() or "3840")
+    ev = (input("5) 曝光过渡 起:止（例 0.05:-0.10，直接回车=不变）: ").strip() or "0.05:0.05")
+    music = input("6) 配乐文件（mp3/wav，回车=不要）: ").strip().strip('"')
+    work = default_work(src)
+    args2 = argparse.Namespace(src=src, look=look, work=work, ev=ev, limit=0,
+                               ev_start_frame=0, ev_end_frame=0, long=5824,
+                               aspect=aspect, width=int(width))
+    cmd_prepare(args2)
+    log("\n开始 Photoshop 批渲（可以离开，别开 Photoshop）...")
+    cmd_render(argparse.Namespace(work=work, limit=0))
+    log("\n开始合成 ...")
+    cmd_assemble(argparse.Namespace(work=work, width=int(width), aspect=aspect, crf=16,
+                                    deflicker=0.6, fade=0.4, out=None,
+                                    music=music or None, music_vol=0))
+
+
+# ---------------------------------------------------------------- main
+
+def main():
+    ap = argparse.ArgumentParser(description="延时摄影自动流程")
+    sub = ap.add_subparsers(dest="cmd")
+
+    p = sub.add_parser("prepare", help="建工作区 + 生成逐帧 sidecar")
+    p.add_argument("--src", required=True)
+    p.add_argument("--look", required=True)
+    p.add_argument("--grade", default="", help="grade.py 输出的 json")
+    p.add_argument("--work", default="")
+    p.add_argument("--ev", default="0.05:0.05", help="起:止 曝光过渡")
+    p.add_argument("--ev-start-frame", type=int, default=0)
+    p.add_argument("--ev-end-frame", type=int, default=0)
+    p.add_argument("--limit", type=int, default=0)
+    p.add_argument("--long", type=int, default=5824, help="导出长边像素")
+    p.add_argument("--aspect", default="4:3")
+    p.add_argument("--width", type=int, default=3840)
+    p.set_defaults(func=cmd_prepare)
+
+    p = sub.add_parser("render", help="驱动 Photoshop 批渲")
+    p.add_argument("--work", required=True)
+    p.add_argument("--limit", type=int, default=0)
+    p.set_defaults(func=cmd_render)
+
+    p = sub.add_parser("assemble", help="防闪烁 + 缩放 + 编码")
+    p.add_argument("--work", required=True)
+    p.add_argument("--width", type=int, default=0)
+    p.add_argument("--aspect", default="")
+    p.add_argument("--crf", type=int, default=16)
+    p.add_argument("--deflicker", type=float, default=0.6)
+    p.add_argument("--fade", type=float, default=0.4)
+    p.add_argument("--music", default="")
+    p.add_argument("--music-vol", type=float, default=0.0)
+    p.add_argument("--out", default="")
+    p.set_defaults(func=cmd_assemble)
+
+    p = sub.add_parser("all", help="prepare+render+assemble 一条命令跑完")
+    p.add_argument("--src", required=True)
+    p.add_argument("--look", required=True)
+    p.add_argument("--grade", default="", help="grade.py 输出的 json")
+    p.add_argument("--work", default="")
+    p.add_argument("--ev", default="0.05:0.05")
+    p.add_argument("--ev-start-frame", type=int, default=0)
+    p.add_argument("--ev-end-frame", type=int, default=0)
+    p.add_argument("--limit", type=int, default=0)
+    p.add_argument("--long", type=int, default=5824)
+    p.add_argument("--aspect", default="4:3")
+    p.add_argument("--width", type=int, default=3840)
+    p.add_argument("--crf", type=int, default=16)
+    p.add_argument("--deflicker", type=float, default=0.6)
+    p.add_argument("--fade", type=float, default=0.4)
+    p.add_argument("--music", default="")
+    p.add_argument("--music-vol", type=float, default=0.0)
+    p.add_argument("--out", default="")
+    p.set_defaults(func=cmd_all)
+
+    p = sub.add_parser("tune", help="渲 1 帧 + 九宫格微调调色")
+    p.add_argument("--work", required=True)
+    p.set_defaults(func=cmd_tune)
+
+    p = sub.add_parser("wizard", help="交互式全流程")
+    p.set_defaults(func=cmd_wizard)
+
+    ap.add_argument("--wizard", action="store_true")
+    a = ap.parse_args()
+    if not getattr(a, "func", None):
+        a = argparse.Namespace(cmd="wizard", func=cmd_wizard)
+    a.func(a)
+
+
+if __name__ == "__main__":
+    main()
+
+
+
+

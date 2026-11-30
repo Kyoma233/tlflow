@@ -1,0 +1,7 @@
+# 源码用 LF，批处理必须 CRLF
+* text=auto
+*.py text eol=lf
+*.md text eol=lf
+*.toml text eol=lf
+*.yml text eol=lf
+*.bat text eol=crlf

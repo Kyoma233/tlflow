@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tlflow"
+version = "0.1.0"
+description = "Timelapse pipeline for Windows: drives Photoshop's Camera Raw headlessly, per-frame sidecar ramps, deflicker, encode."
+readme = "README.md"
+requires-python = ">=3.8"
+license = { text = "MIT" }
+authors = [{ name = "tlflow contributors" }]
+keywords = ["timelapse", "photography", "camera-raw", "photoshop", "ffmpeg"]
+dependencies = ["numpy>=1.20", "Pillow>=9.0"]
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+
+[project.scripts]
+tlflow = "tlflow.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/<your-name>/tlflow"
+Issues = "https://github.com/<your-name>/tlflow/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+tlflow = ["ps/*.jsx"]
