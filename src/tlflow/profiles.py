@@ -14,10 +14,10 @@ DEFAULT_LABEL = "Adobe 风景"
 
 ADOBE = [
     ("Adobe 标准", "Adobe Color", ""),
-    ("Adobe 风景", "Adobe Landscape", "推荐：大多数场景都合适，不知道选什么就用它"),
-    ("Adobe 鲜艳", "Adobe Vivid", "色彩更浓"),
-    ("Adobe 人像", "Adobe Portrait", "肤色柔和"),
-    ("Adobe 黑白", "Adobe Monochrome", "转黑白"),
+    ("Adobe 风景", "Adobe Landscape", "推荐"),
+    ("Adobe 鲜艳", "Adobe Vivid", ""),
+    ("Adobe 人像", "Adobe Portrait", ""),
+    ("Adobe 黑白", "Adobe Monochrome", ""),
 ]
 
 BRANDS = {
@@ -120,3 +120,39 @@ def groups_for(make, model=""):
         out.append(("%s 相机风格" % brand.title(),
                     [(lab, prof, "") for lab, prof in BRANDS[brand]]))
     return out, brand
+# 拍摄时用的胶片模拟（EXIF FilmMode）→ ACR 配置文件
+FILM_MAP = [
+    ("velvia", "Camera Velvia/Vivid", "Velvia 鲜艳"),
+    ("provia", "Camera PROVIA/Standard", "PROVIA 标准"),
+    ("astia", "Camera ASTIA/Soft", "ASTIA 柔和"),
+    ("classic chrome", "Camera CLASSIC CHROME", "Classic Chrome"),
+    ("classic neg", "Camera Classic Neg", "Classic Neg"),
+    ("nostalgic", "Camera NOSTALGIC Neg", "Nostalgic Neg"),
+    ("acros", "Camera ACROS", "ACROS 黑白"),
+    ("eterna", "Camera ETERNA/Cinema", "ETERNA 电影"),
+    ("pro neg. std", "Camera PRO Neg. Std", "PRO Neg Std"),
+    ("pro neg. hi", "Camera PRO Neg. Hi", "PRO Neg Hi"),
+    ("monochrome", "Camera ACROS", "ACROS 黑白"),
+    ("f-log", "Adobe Color", "Adobe 标准"),
+]
+
+
+def detect_film_mode(raw_path):
+    """读 EXIF 里拍摄时用的胶片模拟，映射成 ACR 配置文件。返回 (label, profile) 或 None。"""
+    et = _exiftool()
+    if not et:
+        return None
+    try:
+        r = subprocess.run([et, "-s3", "-FilmMode", raw_path],
+                           capture_output=True, text=True, timeout=30)
+        v = (r.stdout or "").strip().lower()
+    except Exception:
+        return None
+    if not v:
+        return None
+    for key, prof, lab in FILM_MAP:
+        if key in v:
+            return lab, prof
+    return None
+
+

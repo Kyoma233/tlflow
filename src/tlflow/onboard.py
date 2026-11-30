@@ -364,10 +364,17 @@ def cmd_start(args):
     if not args.no_filter:
         groups, brand = P.groups_for(make, model)
         log("   相机：%s%s" % (cam or "未识别", ("（%s）" % brand) if brand else ""))
+        film = P.detect_film_mode(raws[0])
+        if film:
+            log("   拍摄时用的滤镜：%s（已设为默认）" % film[0])
+            sel_prof, sel_lab, reason = film[1], film[0], "拍摄时相机用的是这个"
+        else:
+            sel_prof, sel_lab, reason = P.DEFAULT_PROFILE, P.DEFAULT_LABEL, ""
         log("")
-        log("② 选择滤镜（默认 Adobe 风景）...")
+        log("② 选择滤镜 ...")
         picked = filter_web.run(groups, camera=cam,
-                                selected=P.DEFAULT_PROFILE, selected_label=P.DEFAULT_LABEL)
+                                selected=sel_prof, selected_label=sel_lab,
+                                selected_reason=reason)
         if picked:
             profile = picked
             log("   已选：%s" % profile)
@@ -410,6 +417,8 @@ def cmd_start(args):
                              music=args.music, music_vol=0.0, music_style=args.music_style)
     cli.cmd_assemble(asm)
     return 0
+
+
 
 
 

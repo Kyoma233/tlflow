@@ -28,7 +28,7 @@ h2{font-size:13px;color:#98a1af;font-weight:600;margin:20px 0 10px;letter-spacin
 .opt.sel{border-color:#ffb454;background:rgba(255,180,84,.10)}
 .opt .name{font-size:14px}
 .opt .tag{margin-left:auto;font-size:11px;padding:1px 7px;border-radius:4px;background:#ffb454;color:#171717;font-weight:700}
-.opt .note{grid-column:1/-1;color:#8a93a1;font-size:12px}
+.def{margin-top:8px;font-size:12.5px;color:#ffcf8a}
 footer{position:fixed;left:0;right:0;bottom:0;display:flex;align-items:center;gap:14px;
        padding:13px 28px;background:rgba(17,19,23,.95);border-top:1px solid #23272e}
 .pill{color:#8a93a1;font-size:12px}
@@ -63,7 +63,9 @@ async function load(){
       el.classList.add('sel');
       document.getElementById('pill').textContent = '已选：' + el.dataset.l; };
   });
-  document.getElementById('pill').textContent = '已选：' + D.selectedLabel + '（推荐，可直接下一步）';
+  document.getElementById('pill').textContent = '已选：' + D.selectedLabel;
+  document.getElementById('def').textContent = '默认：' + D.selectedLabel +
+    (D.selectedReason ? '（' + D.selectedReason + '）' : '');
 }
 document.getElementById('ok').onclick=async()=>{
   await fetch('/api/pick',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -99,6 +101,7 @@ class H(BaseHTTPRequestHandler):
                 "camera": STATE["camera"],
                 "selected": STATE["selected"],
                 "selectedLabel": STATE["selected_label"],
+                "selectedReason": STATE["selected_reason"],
                 "groups": [{"name": n, "items": [{"label": l, "profile": pf, "note": nt}
                                                  for l, pf, nt in items]}
                            for n, items in STATE["groups"]],
@@ -118,7 +121,7 @@ class H(BaseHTTPRequestHandler):
         return self._send(200, json.dumps({"ok": True}))
 
 
-def run(groups, camera="", selected=None, selected_label="", open_browser=True):
+def run(groups, camera="", selected=None, selected_label="", selected_reason="", open_browser=True):
     """列出滤镜让用户选；阻塞到选定。没有可用选项时返回 None。"""
     total = sum(len(items) for _, items in groups)
     if total == 0:
@@ -127,6 +130,7 @@ def run(groups, camera="", selected=None, selected_label="", open_browser=True):
     STATE.update(groups=groups, camera=camera,
                  selected=selected or groups[0][1][0][1],
                  selected_label=selected_label or groups[0][1][0][0],
+                 selected_reason=selected_reason,
                  picked=None)
 
     s = socket.socket()
@@ -143,3 +147,4 @@ def run(groups, camera="", selected=None, selected_label="", open_browser=True):
     finally:
         srv.server_close()
     return STATE["picked"]
+
