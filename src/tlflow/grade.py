@@ -58,34 +58,47 @@ def _box_blur(a, r):
 
 
 def apply_params(img, params, blur_scale=1.0):
-    """按四步参数渲染预览。params: dict(shadows/highlights/saturation/dehaze)。
+    """按四步参数渲染预览。
 
-    数值语义与 Camera Raw 一致（-100..100 / 0..100），这里做近似。
+    阴影/高光/去雾都只改**亮度**，颜色按"色度偏移"重建：
+    暗部不做比例放大（否则近黑处的噪点会被乘成彩块）。
     """
     x = np.asarray(img, np.float32).copy()
-    L0 = luma(x)
+    L = luma(x)
+    Ln = np.clip(L, 1e-4, 1.0)
+    L3 = L[..., None]
 
-    sh = float(params.get("shadows", 0))
-    if sh:
-        w = np.clip((0.62 - L0) / 0.62, 0, 1) ** 1.2
-        x = x + (sh / 100.0) * 0.55 * w[..., None] * (1.0 - x)
+    sh = float(params.get("shadows", 0)) / 100.0
+    hi = float(params.get("highlights", 0)) / 100.0
 
-    hi = float(params.get("highlights", 0))
-    if hi:
-        w = np.clip((L0 - 0.45) / 0.55, 0, 1) ** 1.2
-        x = x * (1.0 + (hi / 100.0) * 0.55 * w)[..., None]
+    L2 = L
+    if sh:      # 暗部提升（近黑处最多 +0.25，与 ACR 量级接近）
+        L2 = L2 + sh * 0.25 * (1.0 - L2) * (1.0 - L2)
+    if hi:      # 负=压高光，正=提亮高光
+        L2 = L2 + hi * 0.25 * (L2 * L2)
+    L2 = np.clip(L2, 0.0, 1.0)
 
-    sat = float(params.get("saturation", 0))
+    # 亮度比 → 用暗部阻尼后的比例重建颜色
+    k = L2 / Ln
+    damp = Ln / (Ln + 0.15)          # 黑处≈0，中间调≈1
+    k_eff = np.clip(1.0 + (k - 1.0) * damp, 0.5, 2.2)
+    x = L2[..., None] + (x - L3) * k_eff[..., None]
+
+    sat = float(params.get("saturation", 0)) / 100.0
     if sat:
-        L1 = luma(x)[..., None]
-        x = L1 + (x - L1) * (1.0 + sat / 100.0)
+        L4 = luma(x)[..., None]
+        x = L4 + (x - L4) * (1.0 + sat)
 
-    de = float(params.get("dehaze", 0))
+    de = float(params.get("dehaze", 0)) / 100.0
     if de:
-        L2 = luma(x).astype(np.float32)
-        rad = max(4, int(round(18 * blur_scale)))
-        det = L2 - _box_blur(L2, rad)
-        x = x + (de / 100.0) * 1.6 * det[..., None]
+        L5 = luma(x).astype(np.float32)
+        rad = max(4, int(round(16 * blur_scale)))
+        det = L5 - _box_blur(L5, rad)
+        L6 = np.clip(L5 + de * 1.4 * det, 1e-4, 1.0)
+        k2 = L6 / np.clip(L5, 1e-4, 1.0)
+        damp2 = np.clip(L5, 0, 1) / (np.clip(L5, 0, 1) + 0.05)
+        k2 = 1.0 + (k2 - 1.0) * damp2
+        x = L6[..., None] + (x - L5[..., None]) * k2[..., None]
 
     return np.clip(x, 0, 1)
 
@@ -157,3 +170,6 @@ def run(base_path, out_path, no_open=True):
 
 if __name__ == "__main__":
     main()
+
+
+
