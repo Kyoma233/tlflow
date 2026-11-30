@@ -75,6 +75,16 @@ def find_photoshop():
 
 # ---------------------------------------------------------------- 工具函数
 
+def _dur(sec):
+    """把秒数说成人话：37 秒 / 12 分 / 1.2 小时"""
+    sec = float(sec)
+    if sec < 90:
+        return "%.0f 秒" % sec
+    if sec < 5400:
+        return "%.0f 分" % (sec / 60.0)
+    return "%.1f 小时" % (sec / 3600.0)
+
+
 def log(msg, **kw):
     print(msg, **kw)
     sys.stdout.flush()
@@ -326,19 +336,40 @@ def cmd_render(args):
     if not ver:
         raise SystemExit("无法连接 Photoshop（需要已安装并能正常启动的 PS）")
     log("Photoshop %s  渲染 %d 帧 → %s" % (ver, len(files), out))
+    log("预计约 %s（按每帧 10 秒估，实际会随时修正）" % _dur(len(files) * 10))
 
     t0 = time.time()
     ps = ("$ErrorActionPreference='Stop'; "
           "$ps = New-Object -ComObject Photoshop.Application; "
           "$ps.DoJavaScriptFile('%s')" % jsx.replace("\\", "/"))
-    r = subprocess.run(["powershell", "-NoProfile", "-Command", ps],
-                       capture_output=True, text=True)
-    if r.returncode != 0:
-        log("PS 返回码 %s\n%s" % (r.returncode, (r.stderr or "")[:800]))
+    proc = subprocess.Popen(["powershell", "-NoProfile", "-Command", ps],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    logf = os.path.join(tmp, "tlflow_render.log")
+    total = len(files)
+    last_done = -1
+    while proc.poll() is None:
+        time.sleep(5)
+        done = newcnt = 0
+        try:
+            for line in open(logf, encoding="utf-8", errors="ignore"):
+                if line.startswith(("OK ", "SKIP ", "ERR ")):
+                    done += 1
+                    if line.startswith("OK "):
+                        newcnt += 1
+        except Exception:
+            pass
+        if done == last_done or done == 0:
+            continue
+        last_done = done
+        el = time.time() - t0
+        per = el / max(done, 1)
+        eta = per * (total - done)
+        log("  %d/%d 帧  已用 %s  剩余约 %s  (%.1f 秒/帧)" % (
+            done, total, _dur(el), _dur(eta), per))
 
     ok = skip = err = 0
-    if os.path.exists(os.path.join(tmp, "tlflow_render.log")):
-        for line in open(os.path.join(tmp, "tlflow_render.log"), encoding="utf-8", errors="ignore"):
+    if os.path.exists(logf):
+        for line in open(logf, encoding="utf-8", errors="ignore"):
             if line.startswith("OK "):
                 ok += 1
             elif line.startswith("SKIP "):
@@ -346,7 +377,7 @@ def cmd_render(args):
             elif line.startswith("ERR "):
                 err += 1
                 log("  " + line.strip())
-    log("完成：新渲 %d，跳过 %d，失败 %d，用时 %.0fs" % (ok, skip, err, time.time() - t0))
+    log("完成：新渲 %d，跳过 %d，失败 %d，用时 %s" % (ok, skip, err, _dur(time.time() - t0)))
     if err:
         log("有失败帧，检查后重跑 render 会自动续跑")
     log("下一步： python tlflow.py assemble --work \"%s\"" % work)
@@ -667,6 +698,8 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
 
 
 
