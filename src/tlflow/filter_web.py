@@ -78,14 +78,17 @@ function closeSelf(){
 function showDone(label){
   let n = 5;
   document.body.innerHTML =
-    '<div style="height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px">'+
+    '<div style="height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px">'+
     '<div style="font-size:22px;font-weight:700">已选择：'+label+'</div>'+
-    '<button id="close" style="width:280px;height:64px;font-size:17px;border-radius:12px">继续（关闭本页）</button>'+
-    '<div class="sub" id="cd">'+n+' 秒后自动关闭</div></div>';
+    '<div style="font-size:15px;color:#ffcf8a">正在生成预览，约 10–20 秒…</div>'+
+    '<div class="sub" style="max-width:460px;text-align:center;line-height:1.7">'+
+      '调色页面会在准备就绪后自动打开<br>请不要关闭那个新标签页</div>'+
+    '<button id="close" style="width:260px;height:56px;font-size:16px;border-radius:12px;margin-left:0">知道了（关闭本页）</button>'+
+    '<div class="sub" id="cd">'+n+' 秒后自动关闭本页</div></div>';
   document.getElementById('close').onclick = closeSelf;
   const t = setInterval(()=>{ n--; const e=document.getElementById('cd');
     if(!e){ clearInterval(t); return; }
-    if(n<=0){ clearInterval(t); closeSelf(); } else { e.textContent = n+' 秒后自动关闭'; } }, 1000);
+    if(n<=0){ clearInterval(t); closeSelf(); } else { e.textContent = n+' 秒后自动关闭本页'; } }, 1000);
 }
 document.getElementById('ok').onclick=async()=>{
   await fetch('/api/pick',{method:'POST',headers:{'Content-Type':'application/json'},

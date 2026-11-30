@@ -65,6 +65,8 @@ footer{position:fixed;left:0;right:0;bottom:0;display:flex;align-items:center;ga
 .pill b{color:#e8eaee}
 button{margin-left:auto;background:#ffb454;color:#171717;border:0;border-radius:8px;padding:10px 24px;font-size:14px;font-weight:700;cursor:pointer;opacity:.45}
 button.on{opacity:1}
+button.ghost{background:#2a3038;color:#dfe4ec;margin-left:auto;opacity:1;width:92px;padding:10px 0;font-size:13px;font-weight:600}
+button.ghost:disabled{opacity:.3}
 .done{max-width:560px;margin:50px auto;text-align:center}
 .kv{display:inline-block;text-align:left;background:#15181d;border:1px solid #262b33;border-radius:10px;padding:14px 20px;margin:16px 0}
 .kv div{font-variant-numeric:tabular-nums}
@@ -73,7 +75,7 @@ button.on{opacity:1}
 </style></head><body>
 <header><h1>调色</h1><div class="steps" id="steps"></div></header>
 <main id="main"></main>
-<footer><span class="pill" id="pill"></span><button id="next" disabled>下一步</button></footer>
+<footer><span class="pill" id="pill"></span><button id="back" class="ghost">上一步</button><button id="next" disabled>下一步</button></footer>
 <script>
 let R=null, sel=-1;
 const $=s=>document.querySelector(s);
@@ -89,6 +91,7 @@ async function load(){
   R = await (await fetch('/api/step')).json();
   if (R.done) return finish();
   dots(R.step); sel=-1;
+  $('#back').disabled = (R.step === 0);
   $('#next').disabled=true; $('#next').classList.remove('on');
   $('#main').innerHTML = `<h2>第 ${R.step+1} 步 · ${R.name}</h2><div class="hint">${R.hint}</div>
     <div class="grid">${R.cells.map(c=>
@@ -101,6 +104,10 @@ async function load(){
   });
   $('#pill').innerHTML = pill(R.current);
 }
+$('#back').onclick=async()=>{
+  await fetch('/api/back',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+  load();
+};
 $('#next').onclick=async()=>{
   if(sel<0) return;
   const r = await (await fetch('/api/choose',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -113,10 +120,10 @@ function closeSelf(){
     '<div style="padding:100px;text-align:center"><h2>已完成</h2><p class="hint">可以关闭这个标签页了</p></div>'; }, 300);
 }
 async function finish(){
-  const r = await (await fetch('/api/result')).json();
+  const r = await (await fetch('/api/params')).json();
   const p = r.params;
   $('#steps').innerHTML='<div class="dot done">✓</div>';
-  let n=5;
+  let n=8, confirmed=false;
   $('#main').innerHTML = `<div class="done"><h2>调色完成</h2>
     <div class="kv">
       <div><span>阴影</span>${p.shadows}</div>
@@ -124,14 +131,23 @@ async function finish(){
       <div><span>饱和度</span>${p.saturation}</div>
       <div><span>去除薄雾</span>${p.dehaze}</div>
     </div>
-    <div><button id="close2">继续（关闭本页）</button></div>
-    <p class="hint" id="cd">5 秒后自动关闭</p></div>`;
-  $('#close2').onclick=closeSelf;
+    <div style="margin-top:14px">
+      <button id="close2" style="margin-left:0">完成，继续</button>
+      <button id="again" class="ghost" style="margin-left:10px;width:120px">返回修改</button>
+    </div>
+    <p class="hint" id="cd">${n} 秒后自动继续</p></div>`;
+  const go=async()=>{ if(confirmed) return; confirmed=true;
+    await fetch('/api/result'); closeSelf(); };
+  $('#close2').onclick=go;
+  $('#again').onclick=async()=>{ clearInterval(t);
+    await fetch('/api/back',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    load(); };
   const t=setInterval(()=>{ n--; const e=document.getElementById('cd');
     if(!e){clearInterval(t);return;}
-    if(n<=0){clearInterval(t);closeSelf();} else {e.textContent=n+' 秒后自动关闭';} },1000);
-  $('#pill').textContent='参数已保存';
+    if(n<=0){clearInterval(t);go();} else {e.textContent=n+' 秒后自动继续';} },1000);
+  $('#pill').textContent='参数已就绪';
   $('#next').style.display='none';
+  $('#back').style.display='none';
 }
 load();
 </script></body></html>"""
@@ -159,6 +175,8 @@ class H(BaseHTTPRequestHandler):
             if STATE["step"] >= len(G.STEPS):
                 return self._send(200, json.dumps({"done": True}))
             return self._send(200, json.dumps(step_payload(STATE["step"]), ensure_ascii=False))
+        if p == "/api/params":
+            return self._send(200, json.dumps({"params": STATE["params"]}, ensure_ascii=False))
         if p == "/api/result":
             self._send(200, json.dumps({"params": STATE["params"]}, ensure_ascii=False))
             threading.Timer(1.0, self.server.shutdown).start()
@@ -166,7 +184,12 @@ class H(BaseHTTPRequestHandler):
         return self._send(404, "{}")
 
     def do_POST(self):
-        if self.path.split("?")[0] != "/api/choose":
+        path = self.path.split("?")[0]
+        if path == "/api/back":
+            if STATE["step"] > 0:
+                STATE["step"] -= 1
+            return self._send(200, json.dumps({"step": STATE["step"]}))
+        if path != "/api/choose":
             return self._send(404, "{}")
         n = int(self.headers.get("Content-Length", 0))
         body = json.loads(self.rfile.read(n) or b"{}")
