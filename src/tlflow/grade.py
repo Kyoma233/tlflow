@@ -73,7 +73,7 @@ def apply_params(img, params, blur_scale=1.0):
 
     L2 = L
     if sh:      # 暗部提升（近黑处最多 +0.25，与 ACR 量级接近）
-        L2 = L2 + sh * 0.25 * (1.0 - L2) * (1.0 - L2)
+        L2 = L2 + sh * 0.15 * (1.0 - L2) * (1.0 - L2)
     if hi:      # 负=压高光，正=提亮高光
         L2 = L2 + hi * 0.25 * (L2 * L2)
     L2 = np.clip(L2, 0.0, 1.0)
@@ -83,6 +83,11 @@ def apply_params(img, params, blur_scale=1.0):
     damp = Ln / (Ln + 0.15)          # 黑处≈0，中间调≈1
     k_eff = np.clip(1.0 + (k - 1.0) * damp, 0.5, 2.2)
     x = L2[..., None] + (x - L3) * k_eff[..., None]
+
+    if hi:
+        # 压高光时 ACR 反而更艳（实测 -60 时彩度 8.5→9.2），补一点饱和
+        Lh = luma(x)[..., None]
+        x = Lh + (x - Lh) * (1.0 - hi * 0.30)
 
     sat = float(params.get("saturation", 0)) / 100.0
     if sat:
@@ -94,11 +99,15 @@ def apply_params(img, params, blur_scale=1.0):
         L5 = luma(x).astype(np.float32)
         rad = max(4, int(round(16 * blur_scale)))
         det = L5 - _box_blur(L5, rad)
-        L6 = np.clip(L5 + de * 1.4 * det, 1e-4, 1.0)
+        # ACR 的去雾 = 整体压暗 + 局部对比增加（实测 +35 时亮度 0.409→0.371）
+        L6 = np.clip(L5 * (1.0 - 0.22 * de) + de * 0.8 * det, 1e-4, 1.0)
         k2 = L6 / np.clip(L5, 1e-4, 1.0)
         damp2 = np.clip(L5, 0, 1) / (np.clip(L5, 0, 1) + 0.05)
         k2 = 1.0 + (k2 - 1.0) * damp2
         x = L6[..., None] + (x - L5[..., None]) * k2[..., None]
+        # 去雾同时会提高色彩浓度（实测 +35 时彩度 8.5→9.6）
+        L7 = luma(x)[..., None]
+        x = L7 + (x - L7) * (1.0 + 0.37 * de)
 
     return np.clip(x, 0, 1)
 
@@ -170,6 +179,7 @@ def run(base_path, out_path, no_open=True):
 
 if __name__ == "__main__":
     main()
+
 
 
 

@@ -36,8 +36,11 @@ def step_payload(i):
         p = dict(STATE["params"])
         p[key] = v
         cells.append({"i": idx, "label": "%+d" % v, "img": b64(G.apply_params(STATE["base"], p))})
+    if "orig" not in STATE:
+        STATE["orig"] = b64(STATE["base"])
     return {"step": i, "total": len(G.STEPS), "key": key, "name": name,
-            "hint": hint, "cells": cells, "current": dict(STATE["params"])}
+            "hint": hint, "cells": cells, "current": dict(STATE["params"]),
+            "orig": STATE["orig"]}
 
 
 PAGE = """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
@@ -67,6 +70,8 @@ button{margin-left:auto;background:#ffb454;color:#171717;border:0;border-radius:
 button.on{opacity:1}
 button.ghost{background:#2a3038;color:#dfe4ec;margin-left:auto;opacity:1;width:92px;padding:10px 0;font-size:13px;font-weight:600}
 button.ghost:disabled{opacity:.3}
+button.cmp{width:132px;margin-left:0;background:#1d222a;border:1px solid #333b47}
+button.cmp:active{background:#ffb454;color:#171717}
 .done{max-width:560px;margin:50px auto;text-align:center}
 .kv{display:inline-block;text-align:left;background:#15181d;border:1px solid #262b33;border-radius:10px;padding:14px 20px;margin:16px 0}
 .kv div{font-variant-numeric:tabular-nums}
@@ -75,7 +80,7 @@ button.ghost:disabled{opacity:.3}
 </style></head><body>
 <header><h1>调色</h1><div class="steps" id="steps"></div></header>
 <main id="main"></main>
-<footer><span class="pill" id="pill"></span><button id="back" class="ghost">上一步</button><button id="next" disabled>下一步</button></footer>
+<footer><button id="cmp" class="ghost cmp">按住对比原图</button><span class="pill" id="pill"></span><button id="back" class="ghost">上一步</button><button id="next" disabled>下一步</button></footer>
 <script>
 let R=null, sel=-1;
 const $=s=>document.querySelector(s);
@@ -96,6 +101,13 @@ async function load(){
   $('#main').innerHTML = `<h2>第 ${R.step+1} 步 · ${R.name}</h2><div class="hint">${R.hint}</div>
     <div class="grid">${R.cells.map(c=>
       `<div class="cell" data-i="${c.i}"><img src="${c.img}"><span>${c.label}</span></div>`).join('')}</div>`;
+  const cmp=$('#cmp');
+  const imgs=[...document.querySelectorAll('.cell img')];
+  imgs.forEach(im=>{ im.dataset.own = im.src; });
+  const showOrig=()=>{ imgs.forEach(im=>{ im.src = R.orig; }); };
+  const showOwn =()=>{ imgs.forEach(im=>{ if(im.dataset.own) im.src = im.dataset.own; }); };
+  cmp.onpointerdown=e=>{ e.preventDefault(); showOrig(); };
+  cmp.onpointerup=showOwn; cmp.onpointerleave=showOwn; cmp.onpointercancel=showOwn;
   document.querySelectorAll('.cell').forEach(el=>{
     el.onclick=()=>{ sel=+el.dataset.i;
       document.querySelectorAll('.cell').forEach(x=>x.classList.remove('sel'));
