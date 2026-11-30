@@ -31,3 +31,5 @@ Thumbs.db
 !docs/images/*.gif
 !docs/images/*.png
 
+build_dbg/
+*.spec
