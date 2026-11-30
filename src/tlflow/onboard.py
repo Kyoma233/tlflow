@@ -59,6 +59,54 @@ def _last_dir_file():
     return os.path.join(d, "last_dir.txt")
 
 
+def confirm_folder_gui(last):
+    """点按钮确认文件夹。返回 "use" / "pick" / None（取消）。无 GUI 时返回 "use"。"""
+    if os.environ.get("TLFLOW_NO_GUI"):
+        return "use"
+    try:
+        import tkinter as tk
+    except Exception:
+        return "use"
+    try:
+        root = tk.Tk()
+    except Exception:
+        return "use"
+    root.title("延时出片")
+    root.geometry("500x210")
+    root.resizable(False, False)
+    root.attributes("-topmost", True)
+    try:
+        root.iconbitmap(default="")
+    except Exception:
+        pass
+    result = {"v": None}
+
+    tk.Label(root, text="上次使用的文件夹", fg="#666",
+             font=("Microsoft YaHei", 10)).pack(pady=(20, 6))
+    tk.Label(root, text=last, font=("Microsoft YaHei", 11, "bold"),
+             wraplength=440, justify="center").pack()
+    bar = tk.Frame(root)
+    bar.pack(pady=20)
+
+    def use():
+        result["v"] = "use"
+        root.destroy()
+
+    def pick():
+        result["v"] = "pick"
+        root.destroy()
+
+    tk.Button(bar, text="就用它", width=14, height=2, bg="#ffb454",
+              font=("Microsoft YaHei", 10, "bold"), command=use).pack(side="left", padx=10)
+    tk.Button(bar, text="换个文件夹…", width=14, height=2,
+              font=("Microsoft YaHei", 10), command=pick).pack(side="left", padx=10)
+    root.bind("<Return>", lambda e: use())
+    root.bind("<Escape>", lambda e: root.destroy())
+    root.protocol("WM_DELETE_WINDOW", root.destroy)
+    root.mainloop()
+    return result["v"]
+
+
 def ask_folder(title="选择照片文件夹"):
     """弹出系统文件夹选择框；记住上次选的位置。"""
     try:
@@ -258,27 +306,13 @@ def cmd_start(args):
         except Exception:
             last = ""
         if last and os.path.isdir(last) and scan_folder(last)[0]:
-            log("")
-            log("-" * 58)
-            log("  上次用的文件夹：%s" % last)
-            log("")
-            log("    直接回车        = 继续用它")
-            log("    输入 1          = 重新选择文件夹")
-            log("    或把新文件夹拖进这个窗口再回车")
-            log("-" * 58)
-            try:
-                ans = input("> ").strip().strip('"').strip("'")
-            except EOFError:
-                ans = ""
-            if ans == "1":
+            choice = confirm_folder_gui(last)
+            if choice == "pick":
                 src = ask_folder() or ""
-            elif ans and os.path.isdir(ans):
-                src = ans
-            elif ans:
-                log("  %s 不是有效文件夹，继续用上次的" % ans)
+            elif choice == "use":
                 src = last
             else:
-                src = last
+                raise SystemExit("已取消")
     if not src:
         log("")
         log("请选择照片文件夹（会自动弹出窗口）...")
@@ -376,6 +410,7 @@ def cmd_start(args):
                              music=args.music, music_vol=0.0, music_style=args.music_style)
     cli.cmd_assemble(asm)
     return 0
+
 
 
 
