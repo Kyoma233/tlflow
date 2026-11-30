@@ -498,7 +498,8 @@ def cmd_assemble(args):
                                                                    width, height))
     vf = "fade=t=in:st=0:d=%.2f,fade=t=out:st=%.2f:d=%.2f,format=yuv420p" % (
         args.fade, max(0.01, dur - args.fade), args.fade)
-    cmd = [ff, "-y", "-hide_banner", "-loglevel", "warning", "-framerate", "25",
+    fps = str(getattr(args, "fps", 0) or meta.get("fps") or 25)
+    cmd = [ff, "-y", "-hide_banner", "-loglevel", "warning", "-framerate", fps,
            "-i", os.path.join(seq, "%04d.png")]
     music_path = args.music
     if music_path and music_path.strip().lower() == "auto":
@@ -652,6 +653,7 @@ def main():
     p.add_argument("--width", type=int, default=0)
     p.add_argument("--aspect", default="")
     p.add_argument("--crf", type=int, default=16)
+    p.add_argument("--fps", type=int, default=25, choices=[12, 15, 20, 24, 25, 30])
     p.add_argument("--deflicker", type=float, default=0.6)
     p.add_argument("--fade", type=float, default=0.4)
     p.add_argument("--music", default="", help="配乐路径；填 auto 则自动生成")
@@ -673,6 +675,7 @@ def main():
     p.add_argument("--aspect", default="auto", help="auto/4:3/3:2/16:9")
     p.add_argument("--width", type=int, default=3840)
     p.add_argument("--crf", type=int, default=16)
+    p.add_argument("--fps", type=int, default=25, choices=[12, 15, 20, 24, 25, 30])
     p.add_argument("--deflicker", type=float, default=0.6)
     p.add_argument("--fade", type=float, default=0.4)
     p.add_argument("--music", default="", help="配乐路径；填 auto 则自动生成")
@@ -702,6 +705,7 @@ def main():
     p.add_argument("--aspect", default="auto", help="auto/4:3/3:2/16:9")
     p.add_argument("--width", type=int, default=3840)
     p.add_argument("--crf", type=int, default=16)
+    p.add_argument("--fps", type=int, default=25, choices=[12, 15, 20, 24, 25, 30])
     p.add_argument("--deflicker", type=float, default=0.6)
     p.add_argument("--fade", type=float, default=0.4)
     p.add_argument("--music", default="auto", help="auto 或音频路径，默认 auto")

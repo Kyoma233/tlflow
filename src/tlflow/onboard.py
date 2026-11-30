@@ -59,41 +59,83 @@ def _last_dir_file():
     return os.path.join(d, "last_dir.txt")
 
 
-def confirm_folder_gui(last):
-    """点按钮确认文件夹。返回 "use" / "pick" / None（取消）。无 GUI 时返回 "use"。"""
+def dur_text(n, fps):
+    """把"多少张 ÷ 多少帧"说成人话。"""
+    try:
+        n, fps = int(n), int(fps)
+    except Exception:
+        return ""
+    if n <= 0 or fps <= 0:
+        return "还没有照片数量信息"
+    sec = n / float(fps)
+    m = int(sec // 60)
+    if m:
+        return "%d 张 ÷ %d 帧/秒  ≈  %d 分 %.1f 秒" % (n, fps, m, sec - m * 60)
+    return "%d 张 ÷ %d 帧/秒  ≈  %.1f 秒" % (n, fps, sec)
+
+
+def confirm_folder_gui(last, n_frames=0, fps=25):
+    """选文件夹 + 选帧率。返回 (choice, fps)；choice 为 "use" / "pick" / None。"""
     if os.environ.get("TLFLOW_NO_GUI"):
-        return "use"
+        return "use", fps
     try:
         import tkinter as tk
     except Exception:
-        return "use"
+        return "use", fps
     try:
         root = tk.Tk()
     except Exception:
-        return "use"
+        return "use", fps
     root.title("延时出片")
-    root.geometry("500x210")
+    root.geometry("560x330")
     root.resizable(False, False)
     root.attributes("-topmost", True)
-    try:
-        root.iconbitmap(default="")
-    except Exception:
-        pass
-    result = {"v": None}
+    result = {"choice": None, "fps": fps}
+    FR = [12, 15, 20, 24, 25, 30]
+    var = tk.StringVar(value=str(fps))
 
-    tk.Label(root, text="上次使用的文件夹", fg="#666",
-             font=("Microsoft YaHei", 10)).pack(pady=(20, 6))
+    tk.Label(root, text="照片文件夹", fg="#666",
+             font=("Microsoft YaHei", 10)).pack(pady=(16, 4))
     tk.Label(root, text=last, font=("Microsoft YaHei", 11, "bold"),
-             wraplength=440, justify="center").pack()
+             wraplength=500, justify="center").pack()
+
+    fr = tk.Frame(root)
+    fr.pack(pady=(14, 2))
+    tk.Label(fr, text="每秒帧数", fg="#666",
+             font=("Microsoft YaHei", 10)).pack(side="left", padx=(0, 10))
+    dur = tk.Label(root, text="", fg="#b06a00", font=("Microsoft YaHei", 11, "bold"))
+    dur.pack(pady=(2, 0))
+
+    def refresh(*_a):
+        try:
+            f = int(var.get())
+            n = int(n_frames or 0)
+        except Exception:
+            return
+        if n <= 0:
+            dur.config(text="还没有照片数量信息")
+            return
+        sec = n / float(f)
+        m, ss = int(sec // 60), sec - int(sec // 60) * 60
+        dur.config(text="%d 张 ÷ %d 帧/秒  ≈  %s" % (
+            n, f, ("%d 分 %.1f 秒" % (m, ss)) if m else ("%.1f 秒" % sec)))
+
+    for v in FR:
+        tk.Radiobutton(fr, text=str(v), value=str(v), variable=var,
+                       font=("Microsoft YaHei", 10), indicatoron=0, width=4,
+                       selectcolor="#ffd79a", command=refresh).pack(side="left", padx=2)
+
     bar = tk.Frame(root)
-    bar.pack(pady=20)
+    bar.pack(pady=(18, 0))
 
     def use():
-        result["v"] = "use"
+        result["choice"] = "use"
+        result["fps"] = int(var.get())
         root.destroy()
 
     def pick():
-        result["v"] = "pick"
+        result["choice"] = "pick"
+        result["fps"] = int(var.get())
         root.destroy()
 
     tk.Button(bar, text="就用它", width=14, height=2, bg="#ffb454",
@@ -101,10 +143,11 @@ def confirm_folder_gui(last):
     tk.Button(bar, text="换个文件夹…", width=14, height=2,
               font=("Microsoft YaHei", 10), command=pick).pack(side="left", padx=10)
     root.bind("<Return>", lambda e: use())
-    root.bind("<Escape>", lambda e: root.destroy())
+    root.bind("<Escape>", lambda e: root.destroy)
     root.protocol("WM_DELETE_WINDOW", root.destroy)
+    refresh()
     root.mainloop()
-    return result["v"]
+    return result["choice"], result["fps"]
 
 
 def ask_folder(title="选择照片文件夹"):
@@ -306,19 +349,28 @@ def cmd_start(args):
         except Exception:
             last = ""
         if last and os.path.isdir(last) and scan_folder(last)[0]:
-            choice = confirm_folder_gui(last)
+            choice, fps = confirm_folder_gui(last, len(scan_folder(last)[0]))
             if choice == "pick":
                 src = ask_folder() or ""
+                if not src:
+                    raise SystemExit("已取消")
+                choice2, fps = confirm_folder_gui(src, len(scan_folder(src)[0]), fps)
+                if choice2 is None:
+                    raise SystemExit("已取消")
             elif choice == "use":
                 src = last
             else:
                 raise SystemExit("已取消")
+    fps = int(getattr(args, "fps", 0) or 25)
     if not src:
         log("")
         log("请选择照片文件夹（会自动弹出窗口）...")
         src = ask_folder()
         if not src:
             raise SystemExit("没有选择文件夹，已退出")
+        _c, fps = confirm_folder_gui(src, len(scan_folder(src)[0]), fps)
+        if _c is None:
+            raise SystemExit("已取消")
     src = os.path.abspath(src).rstrip("\\/")
 
     raws, others = scan_folder(src)
@@ -421,7 +473,8 @@ def cmd_start(args):
         out_file = os.path.join(out_dir, "成片_%s.mp4" % time.strftime("%Y%m%d_%H%M"))
     asm = argparse.Namespace(work=work, width=args.width, aspect=args.aspect, crf=args.crf,
                              deflicker=args.deflicker, fade=args.fade, out=out_file,
-                             music=args.music, music_vol=0.0, music_style=args.music_style)
+                             fps=fps, music=args.music, music_vol=0.0,
+                             music_style=args.music_style)
     cli.cmd_assemble(asm)
     # 报告也复制一份过去
     try:
@@ -435,6 +488,7 @@ def cmd_start(args):
     log("")
     log("成片目录：%s" % os.path.dirname(out_file))
     return 0
+
 
 
 
