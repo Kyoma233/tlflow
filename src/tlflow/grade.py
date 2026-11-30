@@ -73,7 +73,7 @@ def apply_params(img, params, blur_scale=1.0):
 
     L2 = L
     if sh:      # 暗部提升（近黑处最多 +0.25，与 ACR 量级接近）
-        L2 = L2 + sh * 0.15 * (1.0 - L2) * (1.0 - L2)
+        L2 = L2 + sh * 0.25 * (1.0 - L2) * (1.0 - L2)
     if hi:      # 负=压高光，正=提亮高光
         L2 = L2 + hi * 0.25 * (L2 * L2)
     L2 = np.clip(L2, 0.0, 1.0)
@@ -179,6 +179,7 @@ def run(base_path, out_path, no_open=True):
 
 if __name__ == "__main__":
     main()
+
 
 
 
