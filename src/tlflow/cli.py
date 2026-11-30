@@ -229,8 +229,13 @@ def cmd_prepare(args):
 
 
 def default_work(src):
+    """每个素材目录一个独立工作区，避免不同任务共用导致串帧。"""
+    import hashlib
     drive = os.path.splitdrive(os.path.abspath(src))[0] or "C:"
-    return os.path.join(drive + os.sep, "_tlflow_work")
+    name = os.path.basename(os.path.abspath(src)).strip("\\/") or "root"
+    name = "".join(ch for ch in name if ch not in '\\/:*?"<>|')[:24]
+    h = hashlib.sha1(os.path.abspath(src).lower().encode("utf-8")).hexdigest()[:6]
+    return os.path.join(drive + os.sep, "_tlflow_work", "%s_%s" % (name, h))
 
 
 def signature(base_xmp, ev0, ev1, i0, i1, grade):
@@ -662,6 +667,8 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
 
 
 
