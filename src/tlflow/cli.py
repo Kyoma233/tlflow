@@ -36,6 +36,18 @@ Image.MAX_IMAGE_PIXELS = None
 # ---------------------------------------------------------------- 环境探测
 
 def find_ffmpeg():
+    # 打包后的 exe / 脚本同目录
+    here = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False)
+                                           else __file__))
+    for name in ("ffmpeg.exe", "ffmpeg"):
+        p = os.path.join(here, name)
+        if os.path.isfile(p):
+            return p
+    # 常见安装位置
+    for p in (r"C:\Program Files\LRTimelapse 7\ffmpeg.exe",
+              r"C:\Program Files\LRTimelapse 6\ffmpeg.exe"):
+        if os.path.isfile(p):
+            return p
     cands = []
     v = os.environ.get("FFMPEG")
     if v:

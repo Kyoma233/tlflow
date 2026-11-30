@@ -3,13 +3,18 @@
 > 延时摄影自动流程：选一个 RAW 文件夹，自动调色、防闪烁、配乐，输出 4K 成片。
 > **不需要 Lightroom，不需要 LRTimelapse。**
 
-![成片](docs/images/hero.jpg)
+## 下载即用（Windows，推荐）
 
-![时间线](docs/images/timeline.jpg)
+不想装环境的话，直接下打包版：
 
-![预览](docs/images/preview.gif)
+**[⬇ tlflow_打包.zip](https://github.com/anjuju3337/tlflow/releases/latest/download/tlflow_bundle.zip)**（约 70 MB）
 
-**▶ [1080p 完整演示](https://github.com/anjuju3337/tlflow/releases/download/v0.1.0/tlflow-demo-1080p.mp4)**（5.7 MB）
+1. 解压到任意位置
+2. 双击 `tlflow.exe`
+3. 选文件夹 → 选帧率 → 点「开始出片」
+
+包里已经带了 Python 运行时和 ffmpeg，**只需要电脑里装有 Photoshop**（Camera Raw 在里面）。
+详细步骤见包内的 `使用说明.txt`。
 
 ---
 
@@ -140,3 +145,4 @@ tests/                  单元测试（不依赖 PS / ffmpeg）
 ## 许可
 
 MIT
+
