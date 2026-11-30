@@ -342,6 +342,7 @@ def cmd_start(args):
     log("=" * 56)
 
     src = args.src or getattr(args, "path", "") or ""
+    fps = int(getattr(args, "fps", 0) or 25)
     if not src and not getattr(args, "pick", False):
         # 没给路径时，优先复用上次成功用过的文件夹
         try:
@@ -361,7 +362,6 @@ def cmd_start(args):
                 src = last
             else:
                 raise SystemExit("已取消")
-    fps = int(getattr(args, "fps", 0) or 25)
     if not src:
         log("")
         log("请选择照片文件夹（会自动弹出窗口）...")
