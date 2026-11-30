@@ -395,7 +395,7 @@ def cmd_start(args):
     else:
         log("基底调色   （无预设，用中性参数，稍后在向导里调）")
 
-    work = args.work or os.path.join(os.path.splitdrive(src)[0] + os.sep, "_tlflow_work")
+    work = args.work or cli.default_work(src)
     log("工作区     %s" % work)
     log("")
 
@@ -488,6 +488,7 @@ def cmd_start(args):
     log("")
     log("成片目录：%s" % os.path.dirname(out_file))
     return 0
+
 
 
 

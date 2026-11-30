@@ -230,6 +230,25 @@ def cmd_prepare(args):
         with open(os.path.join(raw, stem + ".xmp"), "w", encoding="utf-8", newline="") as fh:
             fh.write(txt)
 
+    # 清理工作区里不属于本次素材的旧帧（素材变少/换名时必须做，否则会多渲）
+    want = {os.path.basename(f) for f in fs}
+    removed = 0
+    try:
+        for n in os.listdir(raw):
+            stem, ext = os.path.splitext(n)
+            if ext.lower().lstrip(".") not in RAW_EXTS:
+                continue
+            if n not in want:
+                for p2 in (os.path.join(raw, n), os.path.join(raw, stem + ".xmp"),
+                           os.path.join(out, stem + ".jpg")):
+                    if os.path.isfile(p2):
+                        os.remove(p2)
+                removed += 1
+        if removed:
+            log("清理旧帧 %d 个（不属于当前素材）" % removed)
+    except Exception as e:
+        log("清理旧帧失败：%s" % e)
+
     meta = dict(src=src, work=work, look=look or "(neutral)", n=len(fs), ev=[ev0, ev1],
                 ev_frames=[i0, i1], long=args.long, aspect=args.aspect, width=args.width,
                 grade=grade, sig=signature(base, ev0, ev1, i0, i1, grade))
