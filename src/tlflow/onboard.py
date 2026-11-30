@@ -412,11 +412,30 @@ def cmd_start(args):
 
     log("")
     log("⑦ 合成 ...")
+    # 成片放在素材文件夹里的「延时出片」子目录，方便找
+    if args.out:
+        out_file = args.out
+    else:
+        out_dir = os.path.join(src, "延时出片")
+        os.makedirs(out_dir, exist_ok=True)
+        out_file = os.path.join(out_dir, "成片_%s.mp4" % time.strftime("%Y%m%d_%H%M"))
     asm = argparse.Namespace(work=work, width=args.width, aspect=args.aspect, crf=args.crf,
-                             deflicker=args.deflicker, fade=args.fade, out=args.out,
+                             deflicker=args.deflicker, fade=args.fade, out=out_file,
                              music=args.music, music_vol=0.0, music_style=args.music_style)
     cli.cmd_assemble(asm)
+    # 报告也复制一份过去
+    try:
+        rep = os.path.join(work, "report.txt")
+        if os.path.isfile(rep) and os.path.isfile(out_file):
+            import shutil as _sh
+            _sh.copy2(rep, os.path.join(os.path.dirname(out_file),
+                                        os.path.splitext(os.path.basename(out_file))[0] + "_报告.txt"))
+    except Exception:
+        pass
+    log("")
+    log("成片目录：%s" % os.path.dirname(out_file))
     return 0
+
 
 
 
