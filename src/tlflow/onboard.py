@@ -258,8 +258,27 @@ def cmd_start(args):
         except Exception:
             last = ""
         if last and os.path.isdir(last) and scan_folder(last)[0]:
-            src = last
-            log("沿用上次的文件夹（要换：把文件夹拖到图标上，或加 --pick）")
+            log("")
+            log("-" * 58)
+            log("  上次用的文件夹：%s" % last)
+            log("")
+            log("    直接回车        = 继续用它")
+            log("    输入 1          = 重新选择文件夹")
+            log("    或把新文件夹拖进这个窗口再回车")
+            log("-" * 58)
+            try:
+                ans = input("> ").strip().strip('"').strip("'")
+            except EOFError:
+                ans = ""
+            if ans == "1":
+                src = ask_folder() or ""
+            elif ans and os.path.isdir(ans):
+                src = ans
+            elif ans:
+                log("  %s 不是有效文件夹，继续用上次的" % ans)
+                src = last
+            else:
+                src = last
     if not src:
         log("")
         log("请选择照片文件夹（会自动弹出窗口）...")
@@ -357,5 +376,6 @@ def cmd_start(args):
                              music=args.music, music_vol=0.0, music_style=args.music_style)
     cli.cmd_assemble(asm)
     return 0
+
 
 
