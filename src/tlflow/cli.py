@@ -165,7 +165,11 @@ def cmd_prepare(args):
     if "crs:Exposure2012=" not in base:
         raise SystemExit("侧车文件里找不到 crs:Exposure2012，这不像是 Camera Raw 的 xmp")
     import re
-
+    prof = getattr(args, "profile", "") or ""
+    if prof:
+        base = re.sub(r'crs:CameraProfile="[^"]*"', "", base)
+        base = base.replace("crs:Exposure2012=",
+                            'crs:CameraProfile="%s"\n   crs:Exposure2012=' % prof, 1)
     ev0, ev1 = parse_ev(args.ev)
     i0 = int(args.ev_start_frame or max(1, int(len(fs) * 0.5)))
     i1 = int(args.ev_end_frame or len(fs))
@@ -384,8 +388,11 @@ def cmd_assemble(args):
     ref = smooth(m, 9.0)
     gain = 1.0 + (ref / m - 1.0) * args.deflicker
     gain = np.clip(smooth(gain, 1.5), 0.7, 1.6)
-    jb = np.abs(np.diff(m)) / m[1:]
-    ja = np.abs(np.diff(m * gain)) / (m * gain)[1:]
+    if len(m) > 1:
+        jb = np.abs(np.diff(m)) / m[1:]
+        ja = np.abs(np.diff(m * gain)) / (m * gain)[1:]
+    else:
+        jb = ja = np.array([0.0])       # 单帧时不计算帧间跳变
     log("亮度 %.3f → %.3f（%.2f EV）  帧间跳变 最大 %.2f%%→%.2f%%  均值 %.2f%%→%.2f%%" % (
         m[0], m[-1], np.log2(m[0] / m[-1]),
         jb.max() * 100, ja.max() * 100, jb.mean() * 100, ja.mean() * 100))
@@ -561,6 +568,7 @@ def main():
     p = sub.add_parser("prepare", help="建工作区 + 生成逐帧 sidecar")
     p.add_argument("--src", required=True)
     p.add_argument("--look", default="", help="调好的 .xmp（省略则用中性参数）")
+    p.add_argument("--profile", default="", help="相机配置文件（滤镜）")
     p.add_argument("--grade", default="", help="grade.py 输出的 json")
     p.add_argument("--work", default="")
     p.add_argument("--ev", default="0:0", help="起:止 曝光斜坡增量（基准曝光来自 sidecar）")
@@ -637,6 +645,7 @@ def main():
     p.add_argument("--music", default="auto", help="auto 或音频路径，默认 auto")
     p.add_argument("--music-style", default="air", choices=["air", "warm", "pulse"])
     p.add_argument("--no-tune", action="store_true", help="跳过调色向导")
+    p.add_argument("--no-filter", action="store_true", help="跳过选滤镜")
     p.add_argument("--console", action="store_true", help="调色向导用命令行模式")
     p.add_argument("--out", default="")
     p.set_defaults(func=_cmd_start)
@@ -653,6 +662,9 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
 
 
 

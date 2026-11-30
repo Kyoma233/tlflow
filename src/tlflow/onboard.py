@@ -294,41 +294,68 @@ def cmd_start(args):
     log("工作区     %s" % work)
     log("")
 
+    # ① 只给首帧写配置（渲染留到选完滤镜）
     base_ns = argparse.Namespace(src=src, look=look or "", work=work, ev="0:0",
                                  ev_start_frame=0, ev_end_frame=0, limit=1,
                                  long=args.long, aspect=args.aspect, width=args.width,
-                                 grade="")
-    log("① 建立工作区并渲 1 帧样片 ...")
+                                 grade="", profile="")
+    log("① 读取相机信息 ...")
     cli.cmd_prepare(base_ns)
+
+    # ② 选滤镜：每个候选真渲一张，用画面说话
+    from . import profiles as P
+    from . import filter_web
+    make, model = P.detect_camera(raws[0])
+    cam = ("%s %s" % (make, model)).strip()
+    profile = ""
+    if not args.no_filter:
+        groups, brand = P.groups_for(make, model)
+        log("   相机：%s%s" % (cam or "未识别", ("（%s）" % brand) if brand else ""))
+        log("")
+        log("② 选择滤镜（默认 Adobe 风景）...")
+        picked = filter_web.run(groups, camera=cam,
+                                selected=P.DEFAULT_PROFILE, selected_label=P.DEFAULT_LABEL)
+        if picked:
+            profile = picked
+            log("   已选：%s" % profile)
+    log("")
+
+    # ③ 用选中的滤镜写参数并渲一张样片
+    log("③ 生成样片 ...")
+    ns3 = argparse.Namespace(src=src, look=look or "", work=work, ev="0:0",
+                             ev_start_frame=0, ev_end_frame=0, limit=1,
+                             long=args.long, aspect=args.aspect, width=args.width,
+                             grade="", profile=profile)
+    cli.cmd_prepare(ns3)
     cli.cmd_render(argparse.Namespace(work=work, limit=1))
 
+    # ④ 调色向导
     if args.no_tune:
-        if not look:
-            raise SystemExit("没有可用的调色参数：要么给 --look，要么让它跑向导")
         grade = ""
     else:
         log("")
-        log("② 调色向导（浏览器）...")
+        log("④ 调色向导（浏览器）...")
         cli.cmd_tune(argparse.Namespace(work=work, console=args.console))
         grade = os.path.join(work, "grade.json")
 
     log("")
-    log("③ 写入全部帧的调色参数 ...")
+    log("⑤ 写入全部帧的调色参数 ...")
     full_ns = argparse.Namespace(src=src, look=look or "", work=work, ev=args.ev,
                                  ev_start_frame=args.ev_start_frame, ev_end_frame=0,
                                  limit=args.limit, long=args.long, aspect=args.aspect,
-                                 width=args.width, grade=grade)
+                                 width=args.width, grade=grade, profile=profile)
     cli.cmd_prepare(full_ns)
 
     log("")
-    log("④ 渲染全部帧（可以离开，别开 Photoshop）...")
+    log("⑥ 渲染全部帧（可以离开，别开 Photoshop）...")
     cli.cmd_render(argparse.Namespace(work=work, limit=args.limit))
 
     log("")
-    log("⑤ 合成 ...")
+    log("⑦ 合成 ...")
     asm = argparse.Namespace(work=work, width=args.width, aspect=args.aspect, crf=args.crf,
                              deflicker=args.deflicker, fade=args.fade, out=args.out,
                              music=args.music, music_vol=0.0, music_style=args.music_style)
     cli.cmd_assemble(asm)
     return 0
+
 

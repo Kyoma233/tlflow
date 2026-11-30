@@ -1,0 +1,122 @@
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+"""
+profiles.py — 相机配置文件（滤镜）清单。
+
+不做预览渲染：直接把候选列出来，速度快、和 Camera Raw 里的列表一致。
+默认推荐 Adobe 风景，不知道选什么就用它。
+"""
+import os
+import subprocess
+
+DEFAULT_PROFILE = "Adobe Landscape"
+DEFAULT_LABEL = "Adobe 风景"
+
+ADOBE = [
+    ("Adobe 标准", "Adobe Color", ""),
+    ("Adobe 风景", "Adobe Landscape", "推荐：大多数场景都合适，不知道选什么就用它"),
+    ("Adobe 鲜艳", "Adobe Vivid", "色彩更浓"),
+    ("Adobe 人像", "Adobe Portrait", "肤色柔和"),
+    ("Adobe 黑白", "Adobe Monochrome", "转黑白"),
+]
+
+BRANDS = {
+    "FUJIFILM": [
+        ("PROVIA 标准", "Camera PROVIA/Standard"),
+        ("Velvia 鲜艳", "Camera Velvia/Vivid"),
+        ("ASTIA 柔和", "Camera ASTIA/Soft"),
+        ("Classic Chrome", "Camera CLASSIC CHROME"),
+        ("Classic Neg", "Camera Classic Neg"),
+        ("Nostalgic Neg", "Camera NOSTALGIC Neg"),
+        ("ACROS 黑白", "Camera ACROS"),
+        ("PRO Neg Std", "Camera PRO Neg. Std"),
+        ("ETERNA 电影", "Camera ETERNA/Cinema"),
+    ],
+    "Canon": [
+        ("标准", "Camera Standard"), ("人像", "Camera Portrait"),
+        ("风光", "Camera Landscape"), ("中性", "Camera Neutral"),
+        ("忠实", "Camera Faithful"), ("精致细节", "Camera Fine Detail"),
+    ],
+    "NIKON": [
+        ("标准", "Camera Standard"), ("鲜艳", "Camera Vivid"),
+        ("人像", "Camera Portrait"), ("风光", "Camera Landscape"),
+        ("平面", "Camera Flat"), ("单色", "Camera Monochrome"),
+    ],
+    "SONY": [
+        ("标准", "Camera Standard"), ("鲜艳", "Camera Vivid"),
+        ("人像", "Camera Portrait"), ("风光", "Camera Landscape"),
+        ("中性", "Camera Neutral"), ("FL 胶片", "Camera FL"),
+        ("IN 即时", "Camera IN"), ("VV2 鲜艳", "Camera VV2"),
+    ],
+    "Panasonic": [
+        ("标准", "Camera Standard"), ("鲜艳", "Camera Vivid"),
+        ("自然", "Camera Natural"), ("风光", "Camera Landscape"),
+        ("人像", "Camera Portrait"), ("单色", "Camera Monochrome"),
+        ("平直", "Camera Flat"),
+    ],
+    "OLYMPUS": [
+        ("自然", "Camera Natural"), ("鲜艳", "Camera Vivid"),
+        ("柔和", "Camera Muted"), ("人像", "Camera Portrait"),
+        ("i-Enhance", "Camera i-Enhance"),
+    ],
+    "OM Digital Solutions": [
+        ("自然", "Camera Natural"), ("鲜艳", "Camera Vivid"),
+        ("柔和", "Camera Muted"),
+    ],
+    "PENTAX": [
+        ("自然", "Camera Natural"), ("鲜明", "Camera Bright"),
+        ("人像", "Camera Portrait"), ("风景", "Camera Landscape"),
+    ],
+    "Leica": [
+        ("标准", "Camera Standard"), ("鲜艳", "Camera Vivid"),
+        ("自然", "Camera Natural"), ("单色", "Camera Monochrome"),
+    ],
+}
+
+
+def _exiftool():
+    pf = os.environ.get("ProgramFiles", r"C:\Program Files")
+    for c in (os.path.join(pf, "LRTimelapse 7", "exiftool.exe"),
+              os.path.join(pf, "LRTimelapse 6", "exiftool.exe")):
+        if os.path.isfile(c):
+            return c
+    import shutil
+    return shutil.which("exiftool")
+
+
+def detect_camera(raw_path):
+    """返回 (make, model)；识别不到返回 ("", "")。"""
+    et = _exiftool()
+    if not et:
+        return "", ""
+    try:
+        r = subprocess.run([et, "-s3", "-Make", "-Model", raw_path],
+                           capture_output=True, text=True, timeout=30)
+        lines = [x.strip() for x in (r.stdout or "").splitlines() if x.strip()]
+        if len(lines) >= 2:
+            return lines[0], lines[1]
+    except Exception:
+        pass
+    return "", ""
+
+
+def brand_of(make, model=""):
+    up = (make or "").upper()
+    for k in BRANDS:
+        if k.upper() in up or up in k.upper():
+            return k
+    mu = (model or "").upper()
+    for k in BRANDS:
+        if k.upper()[:4] in mu:
+            return k
+    return ""
+
+
+def groups_for(make, model=""):
+    """返回 [(组名, [(标签, profile, 说明)])]。"""
+    brand = brand_of(make, model)
+    out = [("Adobe 通用", list(ADOBE))]
+    if brand:
+        out.append(("%s 相机风格" % brand.title(),
+                    [(lab, prof, "") for lab, prof in BRANDS[brand]]))
+    return out, brand
