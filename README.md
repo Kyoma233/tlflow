@@ -27,7 +27,7 @@ PS 会自动读取每张 RAW 旁边的 `.xmp` 并出图 —— **你不需要操
 
 ```bat
 :: 需要：Windows + Photoshop（任何能识别你相机的版本）+ Python 3.8+
-git clone https://github.com/lirunlai3337-svg/tlflow.git
+git clone https://github.com/anjuju3337/tlflow.git
 cd tlflow
 pip install -e .
 

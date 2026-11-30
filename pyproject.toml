@@ -20,8 +20,8 @@ dev = ["pytest>=7"]
 tlflow = "tlflow.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/lirunlai3337-svg/tlflow"
-Issues = "https://github.com/lirunlai3337-svg/tlflow/issues"
+Homepage = "https://github.com/anjuju3337/tlflow"
+Issues = "https://github.com/anjuju3337/tlflow/issues"
 
 [tool.setuptools.packages.find]
 where = ["src"]
