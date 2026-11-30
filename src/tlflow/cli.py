@@ -273,7 +273,7 @@ var FILES = [
 ];
 var OUTDIR = "%s";
 var LOGP = "%s";
-var LONG = %d, SHORT = %d;
+var LONG = %d, SHORT = %d;  // SHORT 仅保留兼容
 function w(s) { var f = new File(LOGP); f.open("a"); f.writeln(s); f.close(); }
 if (new File(LOGP).exists) new File(LOGP).remove();
 w("START " + FILES.length);
@@ -284,7 +284,10 @@ for (var i = 0; i < FILES.length; i++) {
     var t0 = new Date().getTime();
     try {
         var doc = app.open(src);
-        doc.resizeImage(UnitValue(LONG, "px"), UnitValue(SHORT, "px"), null,
+        var dw = doc.width.as("px"), dh = doc.height.as("px");
+        var sc = LONG / (dw > dh ? dw : dh);
+        doc.resizeImage(UnitValue(Math.round(dw * sc), "px"),
+                        UnitValue(Math.round(dh * sc), "px"), null,
                         ResampleMethod.BICUBICSHARPER);
         var opt = new JPEGSaveOptions();
         opt.quality = 12; opt.embedColorProfile = true;
@@ -410,8 +413,24 @@ def cmd_assemble(args):
         raise SystemExit("没有渲染结果，先跑 render")
 
     width = args.width or meta.get("width") or 3840
-    aspect = args.aspect or meta.get("aspect") or "4:3"
-    if aspect == "16:9":
+    aspect = (args.aspect or meta.get("aspect") or "auto").strip().lower()
+    if aspect in ("auto", "orig", "original"):
+        # 长边固定为 width，另一边按素材实际比例（横竖都能用）
+        try:
+            with Image.open(fs[0]) as _im:
+                w0, h0 = _im.size
+        except Exception:
+            w0, h0 = 4, 3
+        if w0 >= h0:
+            w_out = width
+            h_out = int(round(width * h0 / float(w0) / 2)) * 2
+        else:
+            h_out = width
+            w_out = int(round(width * w0 / float(h0) / 2)) * 2
+        width, height = w_out, h_out
+        log("画幅：长边 %d，按素材原比例 → %d×%d" % (args.width or meta.get("width") or 3840,
+                                                     width, height))
+    elif aspect == "16:9":
         height = int(round(width * 9 / 16 / 2)) * 2
     elif aspect == "3:2":
         height = int(round(width * 2 / 3 / 2)) * 2
@@ -619,7 +638,7 @@ def main():
     p.add_argument("--ev-end-frame", type=int, default=0)
     p.add_argument("--limit", type=int, default=0)
     p.add_argument("--long", type=int, default=5824, help="导出长边像素")
-    p.add_argument("--aspect", default="4:3")
+    p.add_argument("--aspect", default="auto", help="auto/4:3/3:2/16:9")
     p.add_argument("--width", type=int, default=3840)
     p.set_defaults(func=cmd_prepare)
 
@@ -651,7 +670,7 @@ def main():
     p.add_argument("--ev-end-frame", type=int, default=0)
     p.add_argument("--limit", type=int, default=0)
     p.add_argument("--long", type=int, default=5824)
-    p.add_argument("--aspect", default="4:3")
+    p.add_argument("--aspect", default="auto", help="auto/4:3/3:2/16:9")
     p.add_argument("--width", type=int, default=3840)
     p.add_argument("--crf", type=int, default=16)
     p.add_argument("--deflicker", type=float, default=0.6)
@@ -680,7 +699,7 @@ def main():
     p.add_argument("--ev-start-frame", type=int, default=0)
     p.add_argument("--limit", type=int, default=0)
     p.add_argument("--long", type=int, default=5824)
-    p.add_argument("--aspect", default="4:3")
+    p.add_argument("--aspect", default="auto", help="auto/4:3/3:2/16:9")
     p.add_argument("--width", type=int, default=3840)
     p.add_argument("--crf", type=int, default=16)
     p.add_argument("--deflicker", type=float, default=0.6)
