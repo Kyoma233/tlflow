@@ -67,11 +67,32 @@ async function load(){
   document.getElementById('def').textContent = '默认：' + D.selectedLabel +
     (D.selectedReason ? '（' + D.selectedReason + '）' : '');
 }
+function closeSelf(){
+  try { window.open('', '_self'); window.close(); } catch(e) {}
+  setTimeout(function(){
+    if (!document.hidden) { document.body.innerHTML =
+      '<div style="padding:100px;text-align:center"><h1>已完成</h1>'+
+      '<p class="sub">可以关闭这个标签页了</p></div>'; }
+  }, 300);
+}
+function showDone(label){
+  let n = 5;
+  document.body.innerHTML =
+    '<div style="height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px">'+
+    '<div style="font-size:22px;font-weight:700">已选择：'+label+'</div>'+
+    '<button id="close" style="width:280px;height:64px;font-size:17px;border-radius:12px">继续（关闭本页）</button>'+
+    '<div class="sub" id="cd">'+n+' 秒后自动关闭</div></div>';
+  document.getElementById('close').onclick = closeSelf;
+  const t = setInterval(()=>{ n--; const e=document.getElementById('cd');
+    if(!e){ clearInterval(t); return; }
+    if(n<=0){ clearInterval(t); closeSelf(); } else { e.textContent = n+' 秒后自动关闭'; } }, 1000);
+}
 document.getElementById('ok').onclick=async()=>{
   await fetch('/api/pick',{method:'POST',headers:{'Content-Type':'application/json'},
                            body:JSON.stringify({profile:sel})});
-  document.body.innerHTML='<div style="padding:80px;text-align:center"><h1>已选择</h1>'+
-    '<p class="sub">可以关闭这个页面，回到窗口继续。'+'</p></div>';
+  const lab = (D && D.selectedLabel) || '';
+  const chosen = document.querySelector('.opt.sel');
+  showDone(chosen ? chosen.dataset.l : lab);
   fetch('/api/result');
 };
 load();
@@ -147,4 +168,5 @@ def run(groups, camera="", selected=None, selected_label="", selected_reason="",
     finally:
         srv.server_close()
     return STATE["picked"]
+
 

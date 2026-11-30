@@ -117,6 +117,7 @@ button.on{opacity:1}
 button.on:hover{filter:brightness(1.06)}
 .done{max-width:640px;margin:60px auto;text-align:center}
 .done h2{font-size:22px}
+.done button{opacity:1;width:260px;height:58px;font-size:16px;border-radius:12px;margin-left:0}
 .kv{display:inline-block;text-align:left;margin:18px auto;background:#15181d;border:1px solid #262b33;border-radius:10px;padding:16px 22px}
 .kv div{font-variant-numeric:tabular-nums}
 .kv span{color:#8b94a2;display:inline-block;width:96px}
@@ -156,10 +157,19 @@ $('#next').onclick=async()=>{
   const r = await (await fetch('/api/choose',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({index:sel})})).json();
   if (r.done) return finish(); else load();
 };
+function closeSelf(){
+  try { window.open('', '_self'); window.close(); } catch(e) {}
+  setTimeout(function(){
+    if (!document.hidden) { document.body.innerHTML =
+      '<div style="padding:100px;text-align:center"><h2>已完成</h2>'+
+      '<p class="hint">可以关闭这个标签页了</p></div>'; }
+  }, 300);
+}
 async function finish(){
   const r = await (await fetch('/api/result')).json();
   const p = r.params;
   $('#steps').innerHTML='<div class="dot done">✓</div>';
+  let n = 5;
   $('#main').innerHTML = `<div class="done"><h2>调色完成</h2>
     <div class="kv">
       <div><span>高光</span>${p.highlights.toFixed(0)}</div>
@@ -167,7 +177,12 @@ async function finish(){
       <div><span>自然饱和</span>${p.vibrance.toFixed(0)}</div>
       <div><span>曝光</span>${p.exposure.toFixed(2)} EV</div>
     </div>
-    <p class="hint">参数已保存，可以关闭这个页面，回到命令行继续。</p></div>`;
+    <div style="margin-top:26px"><button id="close2">继续（关闭本页）</button></div>
+    <p class="hint" id="cd">5 秒后自动关闭</p></div>`;
+  $('#close2').onclick = closeSelf;
+  const t = setInterval(()=>{ n--; const e=document.getElementById('cd');
+    if(!e){ clearInterval(t); return; }
+    if(n<=0){ clearInterval(t); closeSelf(); } else { e.textContent = n+' 秒后自动关闭'; } }, 1000);
   $('#pill').textContent='已写入 grade.json';
   $('#next').style.display='none';
 }
@@ -271,4 +286,5 @@ def run(base_path, xmp_path, out_path, open_browser=True):
         result["highlights"], result["shadows"], result["vibrance"], result["exposure"]))
     print("已写入 %s" % out_path)
     return result
+
 
