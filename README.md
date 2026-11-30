@@ -10,6 +10,18 @@
    (约 22 分钟素材)               (Photoshop 静默驱动)              (10.9 秒成片)
 ```
 
+![成片](docs/images/hero.jpg)
+
+<sub>富士 GFX100S · 273 帧 / 5 秒间隔 / 102 MP · 4:3 全画幅 3840×2880 · 25fps · 调色为 Camera Raw 中所见即所得</sub>
+
+**时间线（同一段素材的 0.6s / 3.8s / 7.0s / 9.8s）：**
+
+![时间线](docs/images/timeline.jpg)
+
+**动态预览（10fps 压缩版，原片 25fps）：**
+
+![预览](docs/images/preview.gif)
+
 ---
 
 ## 为什么需要 Photoshop
@@ -99,6 +111,17 @@ smoothstep 曲线，一帧一个 xmp，所以画面上看不到跳变。
 
 ---
 
+## 配乐：可以完全自动
+
+```bat
+--music "D:\music\sunset.mp3"     :: 用你自己的曲子
+--music auto                      :: 让 tlflow 现场合成一段（默认 air 风格）
+--music auto --music-style warm    :: warm=温暖钢琴 / air=空灵氛围 / pulse=轻脉冲
+```
+
+自动配乐是**纯代码合成**（加法合成 + 卷积混响），**不采样任何现有音乐**，
+所以没有版权问题、可以商用；长度与成片严格一致，首尾淡入淡出自动对齐。
+
 ## 常用参数
 
 | 参数 | 说明 | 默认 |
@@ -110,6 +133,8 @@ smoothstep 曲线，一帧一个 xmp，所以画面上看不到跳变。
 | `--fade` | 首尾淡入淡出秒数 | `0.4` |
 | `--long` | PS 导出长边像素（4K 输出 5824 足够） | `5824` |
 | `--limit` | 只处理前 N 帧（试跑用） | 全部 |
+| `--music` | 配乐文件路径；填 `auto` 则自动生成 | 无 |
+| `--music-style` | 自动配乐风格：`air` / `warm` / `pulse` | `air` |
 
 ---
 
@@ -148,3 +173,4 @@ examples/          开箱即用的 bat
 ## License
 
 MIT
+

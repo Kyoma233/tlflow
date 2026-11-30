@@ -25,3 +25,9 @@ out_stale_*/
 .idea/
 .DS_Store
 Thumbs.db
+
+# 文档插图要进仓库
+!docs/images/*.jpg
+!docs/images/*.gif
+!docs/images/*.png
+

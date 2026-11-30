@@ -392,10 +392,19 @@ def cmd_assemble(args):
         args.fade, max(0.01, dur - args.fade), args.fade)
     cmd = [ff, "-y", "-hide_banner", "-loglevel", "warning", "-framerate", "25",
            "-i", os.path.join(seq, "%04d.png")]
-    if args.music:
-        cmd += ["-i", os.path.abspath(args.music)]     # 所有输入必须在输出选项之前
+    music_path = args.music
+    if music_path and music_path.strip().lower() == "auto":
+        # --music auto：生成一段与成片等长的原创配乐（无版权，可商用）
+        from . import music as musicmod
+        os.makedirs(os.path.join(work, "music"), exist_ok=True)
+        music_path = os.path.join(work, "music", "auto_%s.wav" % args.music_style)
+        musicmod.generate(music_path, style=args.music_style, dur=dur)
+        log("已生成配乐 %s（%s 风格，%.2fs）" % (os.path.basename(music_path),
+                                                args.music_style, dur))
+    if music_path:
+        cmd += ["-i", os.path.abspath(music_path)]     # 所有输入必须在输出选项之前
     cmd += ["-vf", vf]
-    if args.music:
+    if music_path:
         af = []
         if abs(args.music_vol) > 1e-6:
             af.append("volume=%.1fdB" % args.music_vol)
@@ -404,7 +413,8 @@ def cmd_assemble(args):
         af.append("apad")
         cmd += ["-af", ",".join(af), "-map", "0:v:0", "-map", "1:a:0",
                 "-c:a", "aac", "-b:a", "192k", "-shortest"]
-    cmd += ["-c:v", "libx264", "-preset", "slow", "-crf", str(args.crf),
+    cmd += ["-t", "%.3f" % dur,      # 精确截断，避免 apad/-shortest 把容器撑长
+            "-c:v", "libx264", "-preset", "slow", "-crf", str(args.crf),
             "-profile:v", "high", "-colorspace", "bt709",
             "-color_primaries", "bt709", "-color_trc", "bt709",
             "-movflags", "+faststart", outfile]
@@ -431,7 +441,8 @@ def cmd_all(args):
     cmd_assemble(argparse.Namespace(work=work, width=args.width, aspect=args.aspect,
                                     crf=args.crf, deflicker=args.deflicker,
                                     fade=args.fade, out=args.out,
-                                    music=args.music, music_vol=args.music_vol))
+                                    music=args.music, music_vol=args.music_vol,
+                                    music_style=args.music_style))
 
 
 def cmd_tune(args):
@@ -521,7 +532,8 @@ def main():
     p.add_argument("--crf", type=int, default=16)
     p.add_argument("--deflicker", type=float, default=0.6)
     p.add_argument("--fade", type=float, default=0.4)
-    p.add_argument("--music", default="")
+    p.add_argument("--music", default="", help="配乐路径；填 auto 则自动生成")
+    p.add_argument("--music-style", default="air", choices=["air", "warm", "pulse"])
     p.add_argument("--music-vol", type=float, default=0.0)
     p.add_argument("--out", default="")
     p.set_defaults(func=cmd_assemble)
@@ -541,7 +553,8 @@ def main():
     p.add_argument("--crf", type=int, default=16)
     p.add_argument("--deflicker", type=float, default=0.6)
     p.add_argument("--fade", type=float, default=0.4)
-    p.add_argument("--music", default="")
+    p.add_argument("--music", default="", help="配乐路径；填 auto 则自动生成")
+    p.add_argument("--music-style", default="air", choices=["air", "warm", "pulse"])
     p.add_argument("--music-vol", type=float, default=0.0)
     p.add_argument("--out", default="")
     p.set_defaults(func=cmd_all)
@@ -562,6 +575,9 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
 
 
 

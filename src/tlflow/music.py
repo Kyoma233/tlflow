@@ -143,7 +143,9 @@ def finish(x, dur, fc=2600.0, hshelf_db=-2.0):
     x = x[: int(dur * SR)]
     if len(x) < int(dur * SR):
         x = np.pad(x, ((0, int(dur * SR) - len(x)), (0, 0)))
-    fi, fo = int(0.9 * SR), int(2.2 * SR)
+    # 淡入淡出不能超过总长的 1/3（短视频也能安全处理）
+    fi = min(int(0.9 * SR), max(1, len(x) // 3))
+    fo = min(int(2.2 * SR), max(1, len(x) // 3))
     ramp = np.ones(len(x))
     ramp[:fi] = np.linspace(0, 1, fi) ** 1.5
     ramp[-fo:] = np.linspace(1, 0, fo) ** 1.4
@@ -181,7 +183,24 @@ def main():
                                                 float(np.sqrt((x ** 2).mean())), p))
 
 
+SHAPE = {"warm": dict(fc=3300, hshelf_db=-1.5),
+         "air": dict(fc=3600, hshelf_db=-0.5),
+         "pulse": dict(fc=3000, hshelf_db=-1.5)}
+
+
+def generate(path, style="air", dur=10.0, decay=2.2, mix=0.30):
+    """生成一段与视频等长的原创配乐（无版权），首尾自动淡入淡出。"""
+    if style not in SHAPE:
+        raise ValueError("unknown music style: %s" % style)
+    x = make_style(style, dur)
+    x = reverb(x, decay, mix)
+    x = finish(x, dur, **SHAPE[style])
+    write_wav(path, x)
+    return path
+
+
 if __name__ == "__main__":
     main()
+
 
 
