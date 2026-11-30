@@ -39,6 +39,7 @@ button:hover{filter:brightness(1.06)}
 <header>
   <h1>选择滤镜</h1>
   <div class="sub" id="sub"></div>
+  <div class="def" id="def"></div>
 </header>
 <main id="main"></main>
 <footer>
@@ -171,5 +172,6 @@ def run(groups, camera="", selected=None, selected_label="", selected_reason="",
     finally:
         srv.server_close()
     return STATE["picked"]
+
 
 
