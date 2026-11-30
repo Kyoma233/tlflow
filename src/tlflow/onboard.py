@@ -91,6 +91,77 @@ def ask_folder(title="选择照片文件夹"):
     return p or None
 
 
+def _acr_ps1(raw_path, close_doc=True):
+    """生成一段 PowerShell：用 Photoshop COM 打开 RAW（会弹出 Camera Raw）。"""
+    p = raw_path.replace("'", "''")
+    close = ""
+    if close_doc:
+        close = ("try { if ($app.Documents.Count -gt 0) { "
+                 "$app.ActiveDocument.Close(2) } } catch {}; ")
+    return (
+        "$ErrorActionPreference='Stop';"
+        "$app = New-Object -ComObject Photoshop.Application;"
+        "try { $app.Open('%s') } catch { };"
+        "%s"
+        "$app = $null" % (p, close)
+    )
+
+
+def _wait_for_grading(raw_path, src, timeout=1800):
+    """打开 ACR 让用户调色，轮询等待同名 .xmp 出现。"""
+    import subprocess
+    stem = os.path.splitext(raw_path)[0]
+    targets = [stem + ".xmp", stem + ".XMP"]
+    t0 = time.time()
+
+    log("")
+    log("第一步：调色")
+    log("  正在用 Camera Raw 打开首帧，请稍等 ...")
+    if os.environ.get("TLFLOW_FAKE_ACR"):
+        log("  （测试模式：3 秒后模拟完成调色）")
+        def fake():
+            time.sleep(3)
+            with open(targets[0], "w", encoding="utf-8") as f:
+                f.write(open(os.environ["TLFLOW_FAKE_ACR_SRC"], encoding="utf-8").read())
+        import threading
+        threading.Thread(target=fake, daemon=True).start()
+        proc = None
+    else:
+        ps1 = os.path.join(os.environ.get("TEMP", "."), "tlflow_open_acr.ps1")
+        with open(ps1, "w", encoding="utf-8-sig") as f:
+            f.write(_acr_ps1(raw_path))
+        proc = subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                                 "-File", ps1],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    log("  在 Camera Raw 里调到满意，点「完成」——这里会自动继续，不用按键。")
+    last = 0
+    while time.time() - t0 < timeout:
+        for t in targets:
+            if os.path.isfile(t) and os.path.getsize(t) > 100:
+                time.sleep(0.6)                       # 等 ACR 写完
+                log("")
+                log("  已拿到调色参数：%s（用时 %.0f 秒）" % (os.path.basename(t), time.time() - t0))
+                if proc is not None:
+                    try:
+                        proc.wait(timeout=5)
+                    except Exception:
+                        proc.terminate()
+                return t
+        waited = int(time.time() - t0)
+        if waited // 30 > last:
+            last = waited // 30
+            log("  仍在等待调色 ...（%d 秒）" % waited)
+        time.sleep(1)
+
+    if proc is not None:
+        try:
+            proc.terminate()
+        except Exception:
+            pass
+    return None
+
+
 def find_sidecar(src, raws):
     """找第一帧旁边的 .xmp（同名）"""
     if not raws:
@@ -212,24 +283,12 @@ def cmd_start(args):
     if others:
         log("其它图片  %d 个（会被忽略）" % len(others))
 
-    # 找 sidecar；没有就等用户在 ACR 里调完
+    # 找 sidecar；没有就自动打开 ACR，等用户调完（自动检测，不用按回车）
     look = args.look or find_sidecar(src, raws)
-    tries = 0
-    while not look:
-        tries += 1
-        if tries > 3:
-            raise SystemExit("没有找到 .xmp，已退出")
-        log("")
-        log("第一步：调色")
-        log("  1) 用 Camera Raw 打开首帧：%s" % os.path.basename(raws[0]))
-        log("  2) 调到满意后点「完成」")
-        log("  3) 旁边的同名 .xmp 会自动生成")
-        log("")
-        try:
-            input("  调好后按回车继续 ...")
-        except EOFError:
-            raise SystemExit("需要先有一份调好的 .xmp")
-        look = find_sidecar(src, raws)
+    if not look:
+        look = _wait_for_grading(raws[0], src)
+        if not look:
+            raise SystemExit("没有拿到调色参数（.xmp），已退出")
 
     log("")
     log("使用调色   %s" % os.path.basename(look))
@@ -255,6 +314,7 @@ def cmd_start(args):
                              music=args.music, music_vol=0.0, music_style=args.music_style)
     cli.cmd_assemble(asm)
     return 0
+
 
 
 
