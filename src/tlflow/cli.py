@@ -197,9 +197,14 @@ def cmd_prepare(args):
             raise SystemExit("grade.json 不存在: %s" % args.grade)
         grade = json.load(open(args.grade, encoding="utf-8"))
         grade_delta_ev = float((grade.get("delta") or {}).get("exposure", 0.0))
-        log("调色覆盖：高光 %+.0f  阴影 %+.0f  自然饱和 %+.0f  曝光增量 %+.2f" % (
-            grade.get("highlights", 0), grade.get("shadows", 0),
-            grade.get("vibrance", 0), (grade.get("delta") or {}).get("exposure", 0.0)))
+        _parts = []
+        for k, name in (("shadows", "阴影"), ("highlights", "高光"),
+                        ("saturation", "饱和度"), ("dehaze", "去除薄雾")):
+            if k in grade:
+                _parts.append("%s %+.0f" % (name, grade[k]))
+        if "vibrance" in grade and "saturation" not in grade:
+            _parts.append("自然饱和 %+.0f" % grade["vibrance"])
+        log("调色覆盖：" + ("  ".join(_parts) if _parts else "（无）"))
 
     linked = 0
     for i, f in enumerate(fs, start=1):
