@@ -277,13 +277,28 @@ def cmd_prepare(args):
 
 
 def default_work(src):
-    """每个素材目录一个独立工作区，避免不同任务共用导致串帧。"""
+    """工作区位置：默认不进 C 盘，按素材目录唯一命名。
+
+    规则（可用环境变量 TLFLOW_WORK_ROOT 覆盖）：
+      · 素材在 C 盘 → 放 D:\\_tlflow_work（C 盘只留系统）
+      · 素材在 D/E 等 → 放该盘的 _tlflow_work（同盘可硬链接，零拷贝）
+      · 其它磁盘都不存在时，才退回素材所在盘
+    """
     import hashlib
-    drive = os.path.splitdrive(os.path.abspath(src))[0] or "C:"
+    root = os.environ.get("TLFLOW_WORK_ROOT", "").strip()
+    src_drive = (os.path.splitdrive(os.path.abspath(src))[0] or "C:").upper()
+    if not root:
+        if src_drive == "C:":
+            for d in ("D:", "E:", "F:"):
+                if os.path.isdir(d + os.sep):
+                    root = d + os.sep + "_tlflow_work"
+                    break
+        if not root:
+            root = src_drive + os.sep + "_tlflow_work"
     name = os.path.basename(os.path.abspath(src)).strip("\\/") or "root"
     name = "".join(ch for ch in name if ch not in '\\/:*?"<>|')[:24]
     h = hashlib.sha1(os.path.abspath(src).lower().encode("utf-8")).hexdigest()[:6]
-    return os.path.join(drive + os.sep, "_tlflow_work", "%s_%s" % (name, h))
+    return os.path.join(root, "%s_%s" % (name, h))
 
 
 def signature(base_xmp, ev0, ev1, i0, i1, grade):
@@ -759,6 +774,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
 
 
