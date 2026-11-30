@@ -102,7 +102,8 @@ NEUTRAL_XMP = """<x:xmpmeta xmlns:x="adobe:ns:meta/">
    crs:Highlights2012="+0"
    crs:Shadows2012="+0"
    crs:Vibrance="+0"
-   crs:Saturation="+0">
+   crs:Saturation="+0"
+   crs:Dehaze="+0">
   </rdf:Description>
  </rdf:RDF>
 </x:xmpmeta>
@@ -214,9 +215,10 @@ def cmd_prepare(args):
         s = t * t * (3 - 2 * t)        # smoothstep，避免过渡处出现折点
         ev = base_ev + (grade_delta_ev if grade else 0.0) + ev0 + (ev1 - ev0) * s
         txt = re.sub(r'crs:Exposure2012="[^"]*"', 'crs:Exposure2012="%+.2f"' % ev, base)
-        if grade:                     # 把 grade.py 收敛出来的数值覆盖进每一帧
+        if grade:                     # 把调色向导的结果覆盖进每一帧
             for key, xk in (("highlights", "Highlights2012"), ("shadows", "Shadows2012"),
-                            ("vibrance", "Vibrance")):
+                            ("vibrance", "Vibrance"), ("saturation", "Saturation"),
+                            ("dehaze", "Dehaze")):
                 if key in grade:
                     txt = re.sub(r'crs:%s="[^"]*"' % xk,
                                  'crs:%s="%+d"' % (xk, int(round(grade[key]))), txt)
@@ -546,7 +548,7 @@ def cmd_tune(args):
     if getattr(args, "console", False):
         log("调色微调（命令行模式）...")
         from . import grade as grademod
-        grademod.run(base, xmp, gj, no_open=False)
+        grademod.run(base, gj)
     else:
         log("正在打开调色向导 ...")
         from . import grade_web
@@ -698,6 +700,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
 
 
