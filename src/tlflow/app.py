@@ -98,6 +98,7 @@ class App:
         self.go.pack(side="left")
         self.open_btn = ttk.Button(btns, text="打开成片目录", command=self.open_out, state="disabled")
         self.open_btn.pack(side="left", padx=8)
+        ttk.Button(btns, text="看看效果", command=self.show_demo, width=10).pack(side="right")
 
         self.pb = ttk.Progressbar(root, mode="determinate", maximum=100)
         self.pb.pack(fill="x", padx=14, pady=(2, 6))
@@ -135,6 +136,10 @@ class App:
             self.folder.set(d)
             self.cfg["folder"] = d
             save_cfg(self.cfg)
+
+    def show_demo(self):
+        import webbrowser
+        webbrowser.open("https://github.com/anjuju3337/tlflow")
 
     def open_out(self):
         d = os.path.join(self.folder.get(), "延时出片")
@@ -247,4 +252,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 

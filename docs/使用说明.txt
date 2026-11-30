@@ -1,6 +1,9 @@
 延时出片 tlflow 使用说明
 ================================
 
+想先看效果：https://github.com/anjuju3337/tlflow
+（仓库首页有预览图和演示视频；程序里点右下角「看看效果」也能打开）
+
 一、你需要什么
   · Windows 10 / 11（64 位）
   · Adobe Photoshop —— 必须，Camera Raw 就在里面
@@ -34,3 +37,4 @@
   · 卡住不动 → 看任务管理器里有没有残留的 Photoshop 进程，结束它再试
 
 项目主页：https://github.com/anjuju3337/tlflow
+
