@@ -283,38 +283,52 @@ def cmd_start(args):
     if others:
         log("其它图片  %d 个（会被忽略）" % len(others))
 
-    # 找 sidecar；没有就自动打开 ACR，等用户调完（自动检测，不用按回车）
+# 已有 .xmp 就作为基底，否则用中性参数（工具自己渲染，不打扰用户）
     look = args.look or find_sidecar(src, raws)
-    if not look:
-        look = _wait_for_grading(raws[0], src)
-        if not look:
-            raise SystemExit("没有拿到调色参数（.xmp），已退出")
-
-    log("")
-    log("使用调色   %s" % os.path.basename(look))
+    if look:
+        log("基底调色   %s" % os.path.basename(look))
+    else:
+        log("基底调色   （无预设，用中性参数，稍后在向导里调）")
 
     work = args.work or os.path.join(os.path.splitdrive(src)[0] + os.sep, "_tlflow_work")
     log("工作区     %s" % work)
+    log("")
 
-    prep = argparse.Namespace(src=src, look=look, work=work, ev=args.ev,
-                              ev_start_frame=args.ev_start_frame, ev_end_frame=0,
-                              limit=args.limit, long=args.long, aspect=args.aspect,
-                              width=args.width, grade=args.grade or "")
-    cli.cmd_prepare(prep)
+    base_ns = argparse.Namespace(src=src, look=look or "", work=work, ev="0:0",
+                                 ev_start_frame=0, ev_end_frame=0, limit=1,
+                                 long=args.long, aspect=args.aspect, width=args.width,
+                                 grade="")
+    log("① 建立工作区并渲 1 帧样片 ...")
+    cli.cmd_prepare(base_ns)
+    cli.cmd_render(argparse.Namespace(work=work, limit=1))
 
-    if not args.no_tune:
+    if args.no_tune:
+        if not look:
+            raise SystemExit("没有可用的调色参数：要么给 --look，要么让它跑向导")
+        grade = ""
+    else:
+        log("")
+        log("② 调色向导（浏览器）...")
         cli.cmd_tune(argparse.Namespace(work=work, console=args.console))
-    elif args.grade:
-        log("跳过调色向导（使用 %s）" % args.grade)
+        grade = os.path.join(work, "grade.json")
 
+    log("")
+    log("③ 写入全部帧的调色参数 ...")
+    full_ns = argparse.Namespace(src=src, look=look or "", work=work, ev=args.ev,
+                                 ev_start_frame=args.ev_start_frame, ev_end_frame=0,
+                                 limit=args.limit, long=args.long, aspect=args.aspect,
+                                 width=args.width, grade=grade)
+    cli.cmd_prepare(full_ns)
+
+    log("")
+    log("④ 渲染全部帧（可以离开，别开 Photoshop）...")
     cli.cmd_render(argparse.Namespace(work=work, limit=args.limit))
 
+    log("")
+    log("⑤ 合成 ...")
     asm = argparse.Namespace(work=work, width=args.width, aspect=args.aspect, crf=args.crf,
                              deflicker=args.deflicker, fade=args.fade, out=args.out,
                              music=args.music, music_vol=0.0, music_style=args.music_style)
     cli.cmd_assemble(asm)
     return 0
-
-
-
 

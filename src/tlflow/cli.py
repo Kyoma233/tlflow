@@ -80,6 +80,24 @@ def log(msg, **kw):
     sys.stdout.flush()
 
 
+# 中性 sidecar：不依赖任何事先存在的 xmp，ACR 会以默认渲染 + 这里给出的参数出图
+NEUTRAL_XMP = """<x:xmpmeta xmlns:x="adobe:ns:meta/">
+ <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+  <rdf:Description rdf:about=""
+    xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+   crs:Version="18.3"
+   crs:ProcessVersion="15.4"
+   crs:WhiteBalance="As Shot"
+   crs:Exposure2012="+0.00"
+   crs:Highlights2012="+0"
+   crs:Shadows2012="+0"
+   crs:Vibrance="+0"
+   crs:Saturation="+0">
+  </rdf:Description>
+ </rdf:RDF>
+</x:xmpmeta>
+"""
+
 # Camera Raw 能识别的 RAW 扩展名（含各品牌与 DNG）
 RAW_EXTS = {
     "3fr", "ari", "arw", "bay", "cr2", "cr3", "crw", "dcr", "dng", "erf", "fff",
@@ -125,16 +143,15 @@ def parse_ev(s):
 
 def cmd_prepare(args):
     src = os.path.abspath(args.src)
-    look = os.path.abspath(args.look)
+    look = os.path.abspath(args.look) if getattr(args, "look", "") else ""
     if not os.path.isdir(src):
         raise SystemExit("素材目录不存在: %s" % src)
-    if not os.path.isfile(look):
-        raise SystemExit("侧车文件不存在: %s\n（在 Camera Raw 里调好一帧，"
-                         "它旁边会自动生成同名 .xmp）" % look)
+    if look and not os.path.isfile(look):
+        raise SystemExit("侧车文件不存在: %s" % look)
 
     fs = frames_in(src)
     if not fs:
-        raise SystemExit("目录里没有 .RAF: %s" % src)
+        raise SystemExit("目录里没有可识别的 RAW 文件: %s" % src)
     if args.limit:
         fs = fs[:args.limit]
 
@@ -144,7 +161,7 @@ def cmd_prepare(args):
     os.makedirs(raw, exist_ok=True)
     os.makedirs(out, exist_ok=True)
 
-    base = open(look, encoding="utf-8-sig").read()
+    base = open(look, encoding="utf-8-sig").read() if look else NEUTRAL_XMP
     if "crs:Exposure2012=" not in base:
         raise SystemExit("侧车文件里找不到 crs:Exposure2012，这不像是 Camera Raw 的 xmp")
     import re
@@ -192,13 +209,15 @@ def cmd_prepare(args):
         with open(os.path.join(raw, stem + ".xmp"), "w", encoding="utf-8", newline="") as fh:
             fh.write(txt)
 
-    meta = dict(src=src, work=work, look=look, n=len(fs), ev=[ev0, ev1],
+    meta = dict(src=src, work=work, look=look or "(neutral)", n=len(fs), ev=[ev0, ev1],
                 ev_frames=[i0, i1], long=args.long, aspect=args.aspect, width=args.width,
                 grade=grade, sig=signature(base, ev0, ev1, i0, i1, grade))
     with open(os.path.join(work, "job.json"), "w", encoding="utf-8") as fh:
         json.dump(meta, fh, ensure_ascii=False, indent=1)
 
     log("素材   %d 帧  (%s)" % (len(fs), src))
+    if not look:
+        log("调色   （无预设，使用中性参数 + 向导）")
     log("工作区 %s   (硬链接 %d 个, 复制 %d 个)" % (work, len(fs) - linked, linked))
     log("曝光   %.2f → %.2f EV，第 %d 帧起过渡到第 %d 帧" % (ev0, ev1, i0, i1))
     log("下一步： python tlflow.py render --work \"%s\"" % work)
@@ -541,7 +560,7 @@ def main():
 
     p = sub.add_parser("prepare", help="建工作区 + 生成逐帧 sidecar")
     p.add_argument("--src", required=True)
-    p.add_argument("--look", required=True)
+    p.add_argument("--look", default="", help="调好的 .xmp（省略则用中性参数）")
     p.add_argument("--grade", default="", help="grade.py 输出的 json")
     p.add_argument("--work", default="")
     p.add_argument("--ev", default="0:0", help="起:止 曝光斜坡增量（基准曝光来自 sidecar）")
@@ -573,7 +592,7 @@ def main():
 
     p = sub.add_parser("all", help="prepare+render+assemble 一条命令跑完")
     p.add_argument("--src", required=True)
-    p.add_argument("--look", required=True)
+    p.add_argument("--look", default="", help="调好的 .xmp（省略则用中性参数）")
     p.add_argument("--grade", default="", help="grade.py 输出的 json")
     p.add_argument("--work", default="")
     p.add_argument("--ev", default="0:0", help="起:止 曝光斜坡增量")
@@ -634,6 +653,11 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
+
 
 
 
