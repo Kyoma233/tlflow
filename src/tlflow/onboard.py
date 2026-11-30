@@ -52,17 +52,42 @@ def explain_no_raw(path, others):
     log("  路径：%s" % path)
 
 
+def _last_dir_file():
+    base = os.environ.get("APPDATA") or os.environ.get("LOCALAPPDATA") or "."
+    d = os.path.join(base, "tlflow")
+    os.makedirs(d, exist_ok=True)
+    return os.path.join(d, "last_dir.txt")
+
+
 def ask_folder(title="选择照片文件夹"):
+    """弹出系统文件夹选择框；记住上次选的位置。"""
     try:
         import tkinter as tk
         from tkinter import filedialog
     except Exception:
         return None
+    init = None
+    try:
+        p0 = open(_last_dir_file(), encoding="utf-8").read().strip()
+        if p0 and os.path.isdir(p0):
+            init = p0
+    except Exception:
+        pass
+    if not init:
+        init = os.path.join(os.path.expanduser("~"), "Pictures")
+        if not os.path.isdir(init):
+            init = os.path.expanduser("~")
     root = tk.Tk()
     root.withdraw()
     root.attributes("-topmost", True)
-    p = filedialog.askdirectory(title=title, mustexist=True)
+    p = filedialog.askdirectory(title=title, mustexist=True, initialdir=init)
     root.destroy()
+    if p:
+        try:
+            with open(_last_dir_file(), "w", encoding="utf-8") as f:
+                f.write(os.path.abspath(p))
+        except Exception:
+            pass
     return p or None
 
 
@@ -216,4 +241,5 @@ def cmd_start(args):
                              music=args.music, music_vol=0.0, music_style=args.music_style)
     cli.cmd_assemble(asm)
     return 0
+
 
