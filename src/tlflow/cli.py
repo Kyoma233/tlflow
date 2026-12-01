@@ -424,6 +424,7 @@ def cmd_render(args):
             done, total, _dur(el), _dur(eta), per))
 
     ok = skip = err = 0
+    finished = False
     if os.path.exists(logf):
         for line in open(logf, encoding="utf-8", errors="ignore"):
             if line.startswith("OK "):
@@ -433,7 +434,17 @@ def cmd_render(args):
             elif line.startswith("ERR "):
                 err += 1
                 log("  " + line.strip())
+            elif line.startswith("DONE"):
+                finished = True
     log("完成：新渲 %d，跳过 %d，失败 %d，用时 %s" % (ok, skip, err, _dur(time.time() - t0)))
+
+    # Photoshop 被关掉/崩溃时，脚本会在中途停下且不报错，这里必须显式发现它
+    if not finished or (ok + skip) < len(files):
+        log("")
+        log("渲染被中断：已完成 %d / %d 帧。" % (ok + skip, len(files)))
+        log("常见原因：Photoshop 被关闭或崩溃、机器睡眠、被安全软件拦截。")
+        log("处理好后重新运行即可，已渲好的帧会自动跳过。")
+        raise SystemExit(2)
     if err:
         log("有失败帧，检查后重跑 render 会自动续跑")
     log("下一步： python tlflow.py assemble --work \"%s\"" % work)
@@ -443,6 +454,7 @@ def cmd_render(args):
 
 def cmd_assemble(args):
     work = os.path.abspath(args.work)
+    args.keep_jpegs = not getattr(args, "no_jpegs", False)
     meta_p = os.path.join(work, "job.json")
     meta = json.load(open(meta_p, encoding="utf-8")) if os.path.isfile(meta_p) else {}
     out = os.path.join(work, "out")
@@ -586,6 +598,32 @@ def cmd_assemble(args):
                                                 jb.max() * 100, ja.max() * 100, outfile, size))
     log("报告 %s" % report)
 
+    # 调色后的 JPG 也放到素材目录，方便随时翻看（同盘硬链接，不额外占空间）
+    if getattr(args, "keep_jpegs", True):
+        try:
+            src_dir = meta.get("src") or ""
+            if src_dir and os.path.isdir(src_dir):
+                dst_dir = os.path.join(src_dir, "延时出片", "调色帧")
+                os.makedirs(dst_dir, exist_ok=True)
+                n_link = n_copy = 0
+                for name in sorted(os.listdir(out)):
+                    if not name.lower().endswith(".jpg"):
+                        continue
+                    a = os.path.join(out, name)
+                    b = os.path.join(dst_dir, name)
+                    if os.path.exists(b):
+                        os.remove(b)
+                    try:
+                        os.link(a, b)
+                        n_link += 1
+                    except Exception:
+                        shutil.copy2(a, b)
+                        n_copy += 1
+                log("调色帧 %d 张 → %s（硬链接 %d，复制 %d）" % (
+                    n_link + n_copy, dst_dir, n_link, n_copy))
+        except Exception as e:
+            log("导出调色帧失败：%s" % e)
+
 
 def cmd_all(args):
     """prepare → render → assemble 一条命令跑完。"""
@@ -700,6 +738,7 @@ def main():
     p.add_argument("--aspect", default="")
     p.add_argument("--crf", type=int, default=16)
     p.add_argument("--fps", type=int, default=25, choices=[12, 15, 20, 24, 25, 30])
+    p.add_argument("--no-jpegs", action="store_true", help="不在素材目录留调色后的 JPG")
     p.add_argument("--deflicker", type=float, default=0.6)
     p.add_argument("--fade", type=float, default=0.4)
     p.add_argument("--music", default="", help="配乐路径；填 auto 则自动生成")
@@ -722,6 +761,7 @@ def main():
     p.add_argument("--width", type=int, default=3840)
     p.add_argument("--crf", type=int, default=16)
     p.add_argument("--fps", type=int, default=25, choices=[12, 15, 20, 24, 25, 30])
+    p.add_argument("--no-jpegs", action="store_true", help="不在素材目录留调色后的 JPG")
     p.add_argument("--deflicker", type=float, default=0.6)
     p.add_argument("--fade", type=float, default=0.4)
     p.add_argument("--music", default="", help="配乐路径；填 auto 则自动生成")
@@ -752,6 +792,7 @@ def main():
     p.add_argument("--width", type=int, default=3840)
     p.add_argument("--crf", type=int, default=16)
     p.add_argument("--fps", type=int, default=25, choices=[12, 15, 20, 24, 25, 30])
+    p.add_argument("--no-jpegs", action="store_true", help="不在素材目录留调色后的 JPG")
     p.add_argument("--deflicker", type=float, default=0.6)
     p.add_argument("--fade", type=float, default=0.4)
     p.add_argument("--music", default="auto", help="auto 或音频路径，默认 auto")
@@ -774,6 +815,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
 
 

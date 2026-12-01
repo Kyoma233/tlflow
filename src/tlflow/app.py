@@ -154,6 +154,8 @@ class App:
     def start(self):
         if self.running:
             return
+        if not hasattr(self, "_flags"):
+            self._flags = {}
         folder = self.folder.get().strip()
         if not folder or not os.path.isdir(folder):
             messagebox.showwarning(APP_TITLE, "先选一个照片文件夹")
@@ -181,7 +183,8 @@ class App:
             ev="0:0", ev_start_frame=0, limit=0, long=0, aspect="auto",
             width=int(self.width.get()), crf=16, fps=int(self.fps.get()),
             deflicker=0.6, fade=0.4, music="auto", music_style="air", out="",
-            no_tune=False, no_filter=False, console=False)
+            no_tune=self._flags.get("no_tune", False),
+            no_filter=self._flags.get("no_filter", False), console=False)
 
         q = self.q
 
@@ -246,11 +249,23 @@ def main():
         root.tk.call("tk", "scaling", 1.15)
     except Exception:
         pass
-    App(root)
+    app = App(root)
+    app._flags = {
+        "no_tune": "--no-tune" in sys.argv,
+        "no_filter": "--no-filter" in sys.argv,
+    }
+    # 把文件夹拖到 exe 上即可带入；设 TLFLOW_AUTOSTART=1 则自动开跑
+    argv = [a for a in sys.argv[1:] if not a.startswith("-")]
+    if argv and os.path.isdir(argv[0]):
+        app.folder.set(os.path.abspath(argv[0]))
+        app.refresh_dur()
+        if os.environ.get("TLFLOW_AUTOSTART"):
+            root.after(700, app.start)
     root.mainloop()
 
 
 if __name__ == "__main__":
     main()
+
 
 
