@@ -1,7 +1,7 @@
 # tlflow
 
-> 延时摄影自动流程：选一个 RAW 文件夹，调色、防闪烁、配乐，输出 4K 成片。
-> **不需要 Lightroom，不需要 LRTimelapse，也不需要装 Python。**
+> **延时摄影** RAW 批量调色出片工具（Windows + Photoshop）：选一个文件夹，自动调色、防闪烁、配乐，输出 4K 成片。
+> 不需要 Lightroom，不需要 LRTimelapse，也不需要装 Python。
 
 ![成片](docs/images/hero.jpg)
 
@@ -185,4 +185,5 @@ tests/                   单元测试（不依赖 PS / ffmpeg）
 ## 许可
 
 MIT。打包版内含 ffmpeg（GPL 构建），再分发时请遵守其许可。
+
 
