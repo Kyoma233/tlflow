@@ -11,6 +11,9 @@
 
 **[⬇ tlflow_bundle.zip](https://github.com/anjuju3337/tlflow/releases/latest/download/tlflow_bundle.zip)**（约 70 MB）
 
+> GitHub 在国内可能打不开，也可以用百度网盘：
+> https://pan.baidu.com/s/1a62UTAEkwiSvr3QZgIg62g?pwd=y9uf 提取码 `y9uf`
+
 1. 解压到任意位置
 2. 双击 `tlflow.exe`
 3. 选文件夹 → 选帧率 → 点「开始出片」
