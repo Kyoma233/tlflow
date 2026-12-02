@@ -38,8 +38,33 @@ def test_frames_in_filters_raf(tmp_path):
     for name in ("a.RAF", "b.raf", "c.JPG", "d.txt"):
         (tmp_path / name).write_bytes(b"x")
     names = [os.path.basename(p).lower() for p in cli.frames_in(str(tmp_path))]
-    assert names == ["a.raf"]
-    # 注意：Windows 下 *.raf 通配符大小写不敏感，这里只断言结果去重且唯一
+    # 大小写不限，但要排除非 RAW
+    assert names == ["a.raf", "b.raf"]
+
+
+def test_frames_in_ignores_sidecar(tmp_path):
+    for name in ("a.dng", "a.xmp", "a.jpg"):
+        (tmp_path / name).write_bytes(b"x")
+    assert [os.path.basename(p) for p in cli.raw_files(str(tmp_path))] == ["a.dng"]
+
+
+def test_log_lines_decodes_gb18030(tmp_path):
+    # Photoshop 在中文系统上按 GB18030 写日志，直接当 UTF-8 读会变成乱码
+    p = tmp_path / "r.log"
+    p.write_bytes("OK 0 a.jpg 7.6\rERR 1 b.CR3 :: 无法打开\r".encode("gb18030"))
+    lines = cli.log_lines(str(p))
+    assert lines[0] == "OK 0 a.jpg 7.6"
+    assert lines[1].startswith("ERR 1 b.CR3") and "无法打开" in lines[1]
+
+
+def test_link_file_hardlink_and_copy(tmp_path):
+    src = tmp_path / "a.dng"
+    src.write_bytes(b"raw")
+    dst = tmp_path / "out" / "a.dng"
+    (tmp_path / "out").mkdir()
+    mode = cli.link_file(str(src), str(dst))
+    assert mode in ("hardlink", "copy", "symlink")
+    assert dst.read_bytes() == b"raw"
 
 
 def test_smooth_preserves_length():
