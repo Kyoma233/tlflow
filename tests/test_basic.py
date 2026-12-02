@@ -71,3 +71,18 @@ def test_smooth_preserves_length():
     import numpy as np
     y = np.array([0.1, 0.2, 0.5, 0.4, 0.3], dtype=float)
     assert len(cli.smooth(y, 1.0)) == len(y)
+
+
+def test_brand_of_empty_is_not_fuji():
+    # "" in "FUJIFILM" 恒为 True，空值必须先挡住，否则读不到相机时所有人都会看到富士滤镜
+    from tlflow import profiles as P
+    assert P.brand_of("", "") == ""
+    assert P.brand_of("Canon", "Canon EOS R10") == "Canon"
+    assert P.brand_of("NIKON CORPORATION", "NIKON Z 8") == "NIKON"
+
+
+def test_groups_for_unknown_camera_only_adobe():
+    from tlflow import profiles as P
+    groups, brand = P.groups_for("", "")
+    assert brand == ""
+    assert [g[0] for g in groups] == ["Adobe 通用"]

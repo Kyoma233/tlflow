@@ -330,6 +330,17 @@ def cmd_doctor(args):
           if __import__("sys").platform == "darwin" else
           "把 ffmpeg.exe 放到工具目录，或设置环境变量 FFMPEG=完整路径"))
 
+    # exiftool（只影响相机型号识别与"拍摄时的胶片模拟"自动选中）
+    et = None
+    try:
+        from . import profiles as P
+        et = P._exiftool()
+    except Exception:
+        pass
+    item("exiftool", bool(et), et or "未找到（可选）",
+         "brew install exiftool；没有也能跑，只是滤镜列表里不会有相机专属风格，"
+         "也不会自动选中拍摄时用的胶片模拟")
+
     # Photoshop
     ps = None
     try:

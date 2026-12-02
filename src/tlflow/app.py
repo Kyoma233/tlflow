@@ -188,6 +188,12 @@ class App:
             except Exception:
                 pass
             self.logline("ffmpeg     %s" % (ff or "✗ 没找到"))
+            try:
+                from tlflow import profiles as P
+                et = P._exiftool()
+            except Exception:
+                et = None
+            self.logline("exiftool   %s" % (et or "✗ 没找到（相机型号/胶片模拟读不到；brew install exiftool）"))
             self.logline("工作区     %s" % os.path.expanduser("~/Movies/tlflow_work")
                         if cli.IS_MAC else "工作区     素材盘 _tlflow_work")
             self.logline("")
@@ -292,6 +298,11 @@ class App:
 
 
 def main():
+    try:
+        from tlflow.cli import ensure_tool_path
+        ensure_tool_path()
+    except Exception:
+        pass
     root = tk.Tk()
     try:
         root.tk.call("tk", "scaling", 1.15)

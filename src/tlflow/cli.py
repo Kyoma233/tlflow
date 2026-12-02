@@ -50,6 +50,19 @@ HOMEBREW_FFMPEG = "/opt/homebrew/bin/ffmpeg"
 LINK_MODE = (os.environ.get("TLFLOW_LINK_MODE") or "hardlink").strip().lower()
 
 
+def ensure_tool_path():
+    """从访达/程序坞启动时 PATH 只有 /usr/bin:/bin:/usr/sbin:/sbin，
+    把常见的命令行工具目录补进去，让 shutil.which 也能找到 ffmpeg/exiftool。"""
+    if not IS_MAC:
+        return
+    extra = ["/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin",
+             os.path.join(os.path.expanduser("~"), ".local", "bin")]
+    cur = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p]
+    add = [p for p in extra if os.path.isdir(p) and p not in cur]
+    if add:
+        os.environ["PATH"] = os.pathsep.join(add + cur)
+
+
 def find_ffmpeg():
     # 打包后的 exe / 脚本同目录
     here = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False)
@@ -941,6 +954,7 @@ def _cmd_start(args):
 
 
 def main():
+    ensure_tool_path()
     ap = argparse.ArgumentParser(description="延时摄影自动流程")
     sub = ap.add_subparsers(dest="cmd")
 
