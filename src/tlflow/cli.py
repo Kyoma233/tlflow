@@ -477,6 +477,9 @@ def cmd_assemble(args):
         try:
             with Image.open(fs[0]) as _im:
                 w0, h0 = _im.size
+                _ct = float(getattr(args, "crop_top", 0) or 0)
+                _cb = float(getattr(args, "crop_bottom", 0) or 0)
+                h0 = max(32, int(h0 * (1 - _ct - _cb)))
         except Exception:
             w0, h0 = 4, 3
         if w0 >= h0:
@@ -532,6 +535,13 @@ def cmd_assemble(args):
         for _ in range(2):        # 两次 Lanczos 比一次暴力缩小更干净
             if im.width > width * 2:
                 im = im.resize((im.width // 2, im.height // 2), Image.LANCZOS)
+        ct = float(getattr(args, "crop_top", 0) or 0)
+        cb = float(getattr(args, "crop_bottom", 0) or 0)
+        if ct or cb:
+            _w, _h = im.size
+            _t, _b = int(_h * ct), int(_h * cb)
+            if _h - _t - _b > 32 and _w > 32:
+                im = im.crop((0, _t, _w, _h - _b))
         iw, ih = im.size
         s = max(width / iw, height / ih)
         nw, nh = int(round(iw * s)), int(round(ih * s))
@@ -738,6 +748,8 @@ def main():
     p.add_argument("--aspect", default="")
     p.add_argument("--crf", type=int, default=16)
     p.add_argument("--fps", type=int, default=25, choices=[12, 15, 20, 24, 25, 30])
+    p.add_argument("--crop-top", type=float, default=0.0, help="先切掉顶部比例，如 0.06")
+    p.add_argument("--crop-bottom", type=float, default=0.0, help="先切掉底部比例")
     p.add_argument("--no-jpegs", action="store_true", help="不在素材目录留调色后的 JPG")
     p.add_argument("--deflicker", type=float, default=0.6)
     p.add_argument("--fade", type=float, default=0.4)
@@ -761,6 +773,8 @@ def main():
     p.add_argument("--width", type=int, default=3840)
     p.add_argument("--crf", type=int, default=16)
     p.add_argument("--fps", type=int, default=25, choices=[12, 15, 20, 24, 25, 30])
+    p.add_argument("--crop-top", type=float, default=0.0, help="先切掉顶部比例，如 0.06")
+    p.add_argument("--crop-bottom", type=float, default=0.0, help="先切掉底部比例")
     p.add_argument("--no-jpegs", action="store_true", help="不在素材目录留调色后的 JPG")
     p.add_argument("--deflicker", type=float, default=0.6)
     p.add_argument("--fade", type=float, default=0.4)
@@ -792,6 +806,8 @@ def main():
     p.add_argument("--width", type=int, default=3840)
     p.add_argument("--crf", type=int, default=16)
     p.add_argument("--fps", type=int, default=25, choices=[12, 15, 20, 24, 25, 30])
+    p.add_argument("--crop-top", type=float, default=0.0, help="先切掉顶部比例，如 0.06")
+    p.add_argument("--crop-bottom", type=float, default=0.0, help="先切掉底部比例")
     p.add_argument("--no-jpegs", action="store_true", help="不在素材目录留调色后的 JPG")
     p.add_argument("--deflicker", type=float, default=0.6)
     p.add_argument("--fade", type=float, default=0.4)
