@@ -115,30 +115,57 @@ def _osascript(script, timeout=120):
                           capture_output=True, text=True, timeout=timeout)
 
 
+def photoshop_bundles():
+    """已安装的 Photoshop：[(App 名, .app 路径)]，年份新的在前。不启动 App。"""
+    found = []
+
+    def scan(base):
+        try:
+            names = os.listdir(base)
+        except OSError:
+            return
+        for n in names:
+            p = os.path.join(base, n)
+            if n.startswith("Adobe Photoshop") and n.endswith(".app"):
+                found.append((n[:-4], p))
+            elif os.path.isdir(p):
+                # Adobe 的安装目录：/Applications/Adobe Photoshop 2026/Adobe Photoshop 2026.app
+                try:
+                    for m in os.listdir(p):
+                        if m.startswith("Adobe Photoshop") and m.endswith(".app"):
+                            found.append((m[:-4], os.path.join(p, m)))
+                except OSError:
+                    pass
+
+    if IS_MAC:
+        for base in ("/Applications", os.path.join(os.path.expanduser("~"), "Applications")):
+            scan(base)
+
+    def key(item):
+        m = re.search(r"(\d{4})\s*$", item[0])
+        return -(int(m.group(1)) if m else 0)
+
+    found.sort(key=key)
+    return found
+
+
+def photoshop_version_on_disk(app_path):
+    """从 Info.plist 读 Photoshop 版本号（不启动 Photoshop）。"""
+    try:
+        import plistlib
+        with open(os.path.join(app_path, "Contents", "Info.plist"), "rb") as fh:
+            return plistlib.load(fh).get("CFBundleShortVersionString")
+    except Exception:
+        return None
+
+
 def _photoshop_apps():
     """候选 App 名，年份新的排前面（2026 > 2020）。"""
     out = []
     env = (os.environ.get("TLFLOW_PS_APP") or "").strip()
     if env:
         out.append(env)
-    if IS_MAC:
-        for base in ("/Applications", os.path.join(os.path.expanduser("~"), "Applications")):
-            try:
-                names = os.listdir(base)
-            except OSError:
-                continue
-            for n in names:
-                p = os.path.join(base, n)
-                if n.startswith("Adobe Photoshop") and n.endswith(".app"):
-                    out.append(n[:-4])
-                elif os.path.isdir(p):
-                    # Adobe 的安装目录：/Applications/Adobe Photoshop 2026/Adobe Photoshop 2026.app
-                    try:
-                        for m in os.listdir(p):
-                            if m.startswith("Adobe Photoshop") and m.endswith(".app"):
-                                out.append(m[:-4])
-                    except OSError:
-                        pass
+    out += [name for name, _p in photoshop_bundles()]
     out.append(PS_APP_DEFAULT)
     out = list(dict.fromkeys(out))
 
@@ -457,12 +484,14 @@ def cmd_prepare(args):
         log("调色   （无预设，使用中性参数 + 向导）")
     log("工作区 %s   (链接 %d 个, 复制 %d 个)" % (work, len(fs) - linked, linked))
     log("曝光   %.2f → %.2f EV，第 %d 帧起过渡到第 %d 帧" % (ev0, ev1, i0, i1))
-    log("下一步： %s" % _cli_hint('render --work "%s"' % work))
+    log("下一步： %s" % _cli_hint('render --work "%s"' % work, "窗口里接着渲染这一批"))
     return work
 
 
-def _cli_hint(rest):
-    """给出与平台相符的下一步命令提示。"""
+def _cli_hint(rest, in_app="回到窗口继续"):
+    """给出与平台相符的下一步提示；打包成 App 时没有命令可抄，说人话。"""
+    if getattr(sys, "frozen", False):
+        return in_app
     base = "python3 -m tlflow" if IS_MAC else "python tlflow.py"
     return "%s %s" % (base, rest)
 
@@ -519,7 +548,7 @@ if (new File(LOGP).exists) new File(LOGP).remove();
 w("START " + FILES.length);
 for (var i = 0; i < FILES.length; i++) {
     var src = new File(FILES[i]);
-    var dst = new File(OUTDIR + src.name.replace(/\.[^.]+$/, ".jpg"));
+    var dst = new File(OUTDIR + src.name.replace(/[.][^.]+$/, ".jpg"));
     if (dst.exists && dst.length > 20000) { w("SKIP " + i + " " + dst.name); continue; }
     var t0 = new Date().getTime();
     try {
@@ -637,7 +666,7 @@ def cmd_render(args):
         raise SystemExit(2)
     if err:
         log("有失败帧，检查后重跑 render 会自动续跑")
-    log("下一步： %s" % _cli_hint('assemble --work "%s"' % work))
+    log("下一步： %s" % _cli_hint('assemble --work "%s"' % work, "窗口里接着合成成片"))
 
 
 # ---------------------------------------------------------------- assemble
@@ -867,7 +896,8 @@ def cmd_tune(args):
     log("")
     log("调色参数已写入 %s" % gj)
     log("下一步：用新参数重跑全流程")
-    log("  %s" % _cli_hint('all --src "<素材目录>" --look "<xmp>" --grade "%s"' % gj))
+    log("  %s" % _cli_hint('all --src "<素材目录>" --look "<xmp>" --grade "%s"' % gj,
+                            "用新参数重跑一遍全流程"))
 
 
 # ---------------------------------------------------------------- wizard

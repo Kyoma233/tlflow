@@ -130,15 +130,55 @@ python3 -m tlflow assemble --work ~/Movies/tlflow_work/<ws> --width 1920
   `PingFang.ttc` → `STHeiti Medium.ttc` → `Songti.ttc` 依次找。
   本机没有 PingFang.ttc，实际落到 `STHeiti Medium`，九宫格上的中文渲染正常
   （已肉眼核对出图）；没装中文字体的极端情况下仍会落到 PIL 默认字体，不崩。
-* **窗口版**：`app.py`（tkinter 桌面窗口）和 `launcher.py` 是 Windows 打包入口，
-  没移植；macOS 上直接用命令行 `python3 -m tlflow`。
+* **窗口版**：`app.py` 已移植（配置路径、访达打开目录、等宽字体），`launcher.py`
+  兼作 .app 入口，打包流程见第 9 节。注意：系统自带 `python3` 的 Tk 只有 8.5，
+  在新版 macOS 上能起窗口但控件一片空白（实测），所以只能拿
+  `brew install python@3.13 python-tk@3.13`（Tk 9.1）来构建。
 * **单实例**：Photoshop 同时只有一个实例，渲染期间别手动操作 PS，也别关它——
   和原版的约束一样（脚本不弹任何对话框，`displayDialogs = NO`）。
 * **睡眠**：长时间批渲要保证机器不睡眠，`caffeinate -i python3 -m tlflow render …`。
 * **首次自动化授权**：第一次用 `osascript` 控制 Photoshop 时，macOS 可能弹
   "允许控制 Photoshop"的授权框（系统设置 → 隐私与安全性 → 自动化）。允许一次即可。
 
-## 8. 环境变量速查
+## 8. 打包：延时出片.app / dmg
+
+```bash
+brew install python@3.13 python-tk@3.13   # 只是构建依赖
+bash macos/build_dmg.sh
+
+# 产物
+dist/延时出片.app                              # 49 MB，自带 Python/Tk/numpy/Pillow
+dist/tlflow-0.1.0-macos-arm64.dmg              # 24 MB
+dist/…sha256                                   # 发布时附上
+```
+
+脚本做的事（`macos/build_dmg.sh`）：
+
+1. 检查构建用 Python 的 Tk ≥ 8.6（否则窗口一片空白，见第 7 节）；
+2. 在 `build/venv` 建虚拟环境装 numpy / Pillow / pyinstaller；
+3. 用 `docs/images/hero.jpg` 生成 `macos/tlflow.icns`，再按 `macos/tlflow.spec`
+   （PyInstaller）打成 `延时出片.app`：窗口程序、不进沙盒、无终端窗口；
+4. adhoc 签名（`codesign -s - --options runtime --entitlements macos/entitlements.plist`），
+   entitlements 里开了 `com.apple.security.automation.apple-events`（驱动 PS 必需）和
+   `disable-library-validation`（打包进来的 dylib 与主程序不同签名）；
+5. 组装 dmg：App + `Applications` 软链接 + `安装说明.txt`，`hdiutil` UDZO 压缩。
+
+用户侧：拖进「应用程序」→ 首次右键「打开」过 Gatekeeper（没做 Apple 公证），
+然后第一次出片时系统会问「允许控制 Adobe Photoshop」，选好即可。
+装不上的极端情况：`xattr -dr com.apple.quarantine "/Applications/延时出片.app"`。
+
+打包产物里的命令行仍然可用（方便排障）：
+
+```bash
+"/Applications/延时出片.app/Contents/MacOS/tlflow" --cli doctor
+"/Applications/延时出片.app/Contents/MacOS/tlflow" --cli render --work <工作区>
+```
+
+实测：打包后的二进制 `--cli doctor` 全绿（PS 27.2.0 / ffmpeg 8.1.1），
+并能在打包环境里跑通 `prepare` + `render`（1 帧，5824 长边）真出图；
+从挂载的 dmg 直接双击启动也正常。
+
+## 9. 环境变量速查
 
 | 变量 | 作用 |
 |---|---|
