@@ -29,7 +29,7 @@
 
 说明
   · 渲染中断（PS 崩了 / 机器睡了）后重开 App 重跑同一目录即可续跑，已渲好的帧自动跳过。
-  · 想用命令行：源码见 github.com/Kyoma233/tlflow，python3 -m tlflow --help。
+  · 想用命令行：源码见 github.com/anjuju3337/tlflow，python3 -m tlflow --help。
   · 更多细节（AppleScript 驱动、工作区、环境变量）：仓库里的 docs/macos.md。
 
 卸载

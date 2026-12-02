@@ -63,7 +63,7 @@ app = BUNDLE(
     coll,
     name="延时出片.app",
     icon=ICON if os.path.isfile(ICON) else None,
-    bundle_identifier="com.kyoma233.tlflow",
+    bundle_identifier="com.tlflow.macos",
     version="0.1.0",
     info_plist={
         "CFBundleName": "tlflow",
@@ -74,7 +74,7 @@ app = BUNDLE(
         # 需要在访达里双击选文件夹、驱动 Photoshop，别进沙盒
         "NSHighResolutionCapable": True,
         "LSApplicationCategoryType": "public.app-category.photography",
-        "NSHumanReadableCopyright": "MIT License · github.com/Kyoma233/tlflow",
+        "NSHumanReadableCopyright": "MIT License · github.com/anjuju3337/tlflow",
         "NSAppleEventsUsageDescription":
             "需要控制 Adobe Photoshop 打开 RAW、执行渲染脚本。",
         "NSDesktopFolderUsageDescription": "需要读取你选择的照片文件夹。",
